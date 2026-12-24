@@ -140,6 +140,8 @@ export const testCatalog = pgTable(
   referenceText: text("reference_text"),
   price: numeric("price", { precision: 12, scale: 2 }).default("0"),
   turnaroundHours: integer("turnaround_hours").default(24),
+  // Authoritative TAT in minutes (supports values below 60 minutes)
+  turnaroundMinutes: integer("turnaround_minutes"),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 },

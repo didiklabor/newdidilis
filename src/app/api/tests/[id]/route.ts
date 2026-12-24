@@ -75,7 +75,10 @@ export async function PUT(
       referenceMax: body.referenceMax || mockTestCatalog[idx].referenceMax,
       referenceText: body.referenceText || mockTestCatalog[idx].referenceText,
       price: body.price || mockTestCatalog[idx].price,
-      turnaroundHours: body.turnaroundHours || mockTestCatalog[idx].turnaroundHours,
+      turnaroundMinutes:
+        body.turnaroundMinutes !== undefined && body.turnaroundMinutes !== null && body.turnaroundMinutes !== ""
+          ? Math.max(1, Math.round(Number(body.turnaroundMinutes)))
+          : null,
       active: body.active !== false,
     };
     return NextResponse.json({ test: mockTestCatalog[idx] });
@@ -84,9 +87,16 @@ export async function PUT(
   try {
     const body = await request.json();
 
-    const turnaroundHours = body.turnaroundMinutes
-      ? Math.ceil(body.turnaroundMinutes / 60)
-      : (body.turnaroundHours || null);
+    // TAT in minutes — stored exactly as entered (no 60-minute minimum).
+    // Legacy turnaroundHours payloads are converted to minutes for compatibility.
+    const rawMinutes = body.turnaroundMinutes;
+    let tatMinutes: number | null = null;
+    if (rawMinutes !== null && rawMinutes !== undefined && String(rawMinutes).trim() !== "") {
+      const parsed = Math.round(Number(rawMinutes));
+      if (Number.isFinite(parsed) && parsed > 0) tatMinutes = parsed;
+    } else if (body.turnaroundHours) {
+      tatMinutes = Math.round(Number(body.turnaroundHours) * 60);
+    }
 
     const [test] = await db
       .update(testCatalog)
@@ -100,7 +110,9 @@ export async function PUT(
         referenceMax: body.referenceMax || null,
         referenceText: body.referenceText || null,
         price: body.price || "0",
-        turnaroundHours,
+        turnaroundMinutes: tatMinutes,
+        // Legacy column: only fill when minutes map cleanly to whole hours
+        turnaroundHours: tatMinutes !== null && tatMinutes % 60 === 0 ? tatMinutes / 60 : null,
         active: body.active !== false,
       })
       .where(eq(testCatalog.id, testId))

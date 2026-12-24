@@ -60,6 +60,7 @@ export async function GET(request: NextRequest) {
         referenceText: testCatalog.referenceText,
         price: testCatalog.price,
         turnaroundHours: testCatalog.turnaroundHours,
+        turnaroundMinutes: testCatalog.turnaroundMinutes,
         active: testCatalog.active,
       })
       .from(testCatalog)
@@ -84,9 +85,16 @@ export async function POST(request: NextRequest) {
   if (!(await isDbAvailable())) {
     const body = await request.json();
     const nextId = Math.max(...mockTestCatalog.map((t) => t.id)) + 1;
+    const mockMinutes =
+      body.turnaroundMinutes !== undefined && body.turnaroundMinutes !== null && body.turnaroundMinutes !== ""
+        ? Math.max(1, Math.round(Number(body.turnaroundMinutes)))
+        : body.turnaroundHours
+          ? Math.round(Number(body.turnaroundHours) * 60)
+          : null;
     const newTest = {
       id: nextId,
       ...body,
+      turnaroundMinutes: mockMinutes,
       active: body.active !== false,
       createdAt: new Date(),
     };
@@ -96,6 +104,17 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+
+    // TAT in minutes — stored exactly as entered (no 60-minute minimum).
+    // Accept legacy turnaroundHours payloads by converting them to minutes.
+    const rawMinutes = body.turnaroundMinutes;
+    let tatMinutes: number | null = null;
+    if (rawMinutes !== null && rawMinutes !== undefined && String(rawMinutes).trim() !== "") {
+      const parsed = Math.round(Number(rawMinutes));
+      if (Number.isFinite(parsed) && parsed > 0) tatMinutes = parsed;
+    } else if (body.turnaroundHours) {
+      tatMinutes = Math.round(Number(body.turnaroundHours) * 60);
+    }
 
     // Auto-generate code if not provided
     let testCode = body.code;
@@ -132,7 +151,9 @@ export async function POST(request: NextRequest) {
         referenceMax: body.referenceMax || null,
         referenceText: body.referenceText || null,
         price: body.price || "0",
-        turnaroundHours: body.turnaroundMinutes ? Math.ceil(body.turnaroundMinutes / 60) : (body.turnaroundHours || null),
+        turnaroundMinutes: tatMinutes,
+        // Legacy column: only fill when minutes map cleanly to whole hours
+        turnaroundHours: tatMinutes !== null && tatMinutes % 60 === 0 ? tatMinutes / 60 : null,
       })
       .returning();
     return NextResponse.json({ test }, { status: 201 });

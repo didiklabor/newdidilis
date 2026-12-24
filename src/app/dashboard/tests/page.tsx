@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { apiGet, apiMutate, clearApiCache } from "@/lib/api-client";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { apiGet, apiMutate } from "@/lib/api-client";
 
 interface Test {
   id: number;
@@ -16,6 +16,7 @@ interface Test {
   referenceText: string | null;
   price: string | null;
   turnaroundHours: number | null;
+  turnaroundMinutes: number | null;
   active: boolean;
 }
 
@@ -37,6 +38,26 @@ const sampleLabels: Record<string, string> = {
 
 const sampleTypes = ["blood", "serum", "plasma", "urine", "csf", "stool", "swab", "other"];
 
+// Decode JWT payload locally to know the viewer's role (API still re-verify server-side)
+function decodeJwtRole(token: string): string | null {
+  try {
+    const base64Url = token.split(".")[1];
+    if (!base64Url) return null;
+    const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const json = decodeURIComponent(
+      atob(padded)
+        .split("")
+        .map((c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0"))
+        .join("")
+    );
+    const payload = JSON.parse(json);
+    return typeof payload?.role === "string" ? payload.role : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function TestsPage() {
   const [tests, setTests] = useState<Test[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -46,6 +67,11 @@ export default function TestsPage() {
   const [editing, setEditing] = useState<Test | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [isSuperadmin, setIsSuperadmin] = useState(false);
+  const [showCatForm, setShowCatForm] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const newCategoryInputRef = useRef<HTMLInputElement | null>(null);
   const [form, setForm] = useState({
     code: "",
     name: "",
@@ -74,9 +100,69 @@ export default function TestsPage() {
     setLoading(false);
   }, []);
 
+  // Always-fresh category fetch (bypasses the 10-minute master-data cache)
+  const fetchCategories = useCallback(async (bypassCache = false) => {
+    try {
+      const catsData = await apiGet<{ categories?: Category[] }>(
+        "/api/tests/categories",
+        60_000,
+        { bypassCache }
+      );
+      if (catsData.categories) setCategories(catsData.categories);
+    } catch {
+      // keep existing categories on failure
+    }
+  }, []);
+
   useEffect(() => {
     fetchTests();
+    // Detect superadmin from token for the category management UI
+    const token =
+      typeof window !== "undefined" ? window.localStorage.getItem("lis_token") : null;
+    setIsSuperadmin(!!token && decodeJwtRole(token) === "superadmin");
   }, [fetchTests]);
+
+  // While the Tambah/Edit modal is open, poll categories so newly added
+  // categories (e.g. added by a superadmin on another device) appear
+  // automatically and quickly for every logged-in account.
+  useEffect(() => {
+    if (!showModal) return;
+    const interval = setInterval(() => {
+      fetchCategories(true);
+    }, 15_000);
+    return () => clearInterval(interval);
+  }, [showModal, fetchCategories]);
+
+  const handleAddCategory = async () => {
+    const name = newCategoryName.trim();
+    if (!name) {
+      alert("Nama kategori wajib diisi");
+      newCategoryInputRef.current?.focus();
+      return;
+    }
+    setAddingCategory(true);
+    try {
+      const res = await apiMutate<{ category?: Category }>(
+        "/api/tests/categories",
+        "POST",
+        { name }
+      );
+      if (res.category) {
+        const created = res.category;
+        setCategories((prev) => {
+          if (prev.some((c) => c.id === created.id)) return prev;
+          return [...prev, created].sort((a, b) => a.id - b.id);
+        });
+        // Auto-select the newly added category in the dropdown
+        setForm((f) => ({ ...f, categoryId: created.id.toString() }));
+        setNewCategoryName("");
+        setShowCatForm(false);
+      }
+    } catch (err: any) {
+      alert(err.message || "Gagal menambah kategori");
+    }
+    setAddingCategory(false);
+  };
 
   const filtered = tests.filter(
     (t) =>
@@ -107,12 +193,17 @@ export default function TestsPage() {
       price: "",
       turnaroundMinutes: "",
     });
+    setShowCatForm(false);
+    setNewCategoryName("");
     setShowModal(true);
+    // Fresh categories every time the form opens so new categories show up fast
+    fetchCategories(true);
   };
 
   const openEdit = (t: Test) => {
     setEditing(t);
-    const tatMinutes = t.turnaroundHours ? (t.turnaroundHours * 60).toString() : "";
+    const tatMinutes =
+      t.turnaroundMinutes ?? (t.turnaroundHours != null ? t.turnaroundHours * 60 : null);
     setForm({
       code: t.code,
       name: t.name,
@@ -123,9 +214,13 @@ export default function TestsPage() {
       referenceMax: t.referenceMax || "",
       referenceText: t.referenceText || "",
       price: t.price || "",
-      turnaroundMinutes: tatMinutes,
+      turnaroundMinutes: tatMinutes != null ? tatMinutes.toString() : "",
     });
+    setShowCatForm(false);
+    setNewCategoryName("");
     setShowModal(true);
+    // Fresh categories every time the form opens so new categories show up fast
+    fetchCategories(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -173,9 +268,12 @@ export default function TestsPage() {
     setDeleting(null);
   };
 
-  const formatTat = (hours: number | null) => {
-    if (!hours) return "-";
-    const minutes = hours * 60;
+  // TAT is stored/displayed in minutes — exact value as entered by the user
+  const testTatMinutes = (t: Test): number | null =>
+    t.turnaroundMinutes ?? (t.turnaroundHours != null ? t.turnaroundHours * 60 : null);
+
+  const formatTat = (minutes: number | null) => {
+    if (minutes == null) return "-";
     if (minutes < 60) return `${minutes} mnt`;
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
@@ -266,7 +364,7 @@ export default function TestsPage() {
                           Rp {parseInt(t.price || "0").toLocaleString("id-ID")}
                         </td>
                         <td className="py-3 px-4 text-center text-gray-500 text-xs">
-                          {formatTat(t.turnaroundHours)}
+                          {formatTat(testTatMinutes(t))}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <button
@@ -338,6 +436,53 @@ export default function TestsPage() {
                       </option>
                     ))}
                   </select>
+                  {isSuperadmin && !showCatForm && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCatForm(true)}
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800"
+                    >
+                      + Tambah Kategori
+                    </button>
+                  )}
+                  {isSuperadmin && showCatForm && (
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        ref={newCategoryInputRef}
+                        type="text"
+                        value={newCategoryName}
+                        onChange={(e) => setNewCategoryName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddCategory();
+                          }
+                        }}
+                        placeholder="Nama kategori baru"
+                        maxLength={100}
+                        autoFocus
+                        className="flex-1 px-3 py-1.5 border border-blue-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCategory}
+                        disabled={addingCategory}
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {addingCategory ? "Menyimpan..." : "Simpan"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCatForm(false);
+                          setNewCategoryName("");
+                        }}
+                        className="px-2.5 py-1.5 border border-gray-300 text-gray-600 rounded-lg text-xs font-medium hover:bg-gray-50"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -431,12 +576,16 @@ export default function TestsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-1">TAT (menit)</label>
                   <input
                     type="number"
+                    min="1"
+                    step="1"
                     value={form.turnaroundMinutes}
                     onChange={(e) => setForm({ ...form, turnaroundMinutes: e.target.value })}
-                    placeholder="e.g., 120"
+                    placeholder="e.g., 30"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                   />
-                  <p className="text-xs text-gray-400 mt-1">Turnaround Time dalam menit (120 = 2 jam)</p>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Tersimpan persis seperti diinput — bebas di bawah 60 menit (30 = 30 menit, 120 = 2 jam)
+                  </p>
                 </div>
               </div>
 

@@ -95,6 +95,7 @@ export interface MockTestCatalog {
   referenceText: string | null;
   price: string;
   turnaroundHours: number | null;
+  turnaroundMinutes?: number | null;
   active: boolean;
   createdAt: Date;
 }

@@ -33,8 +33,13 @@ export function buildHeaders(): Record<string, string> {
  * High-performance API client with SWR (Stale-While-Revalidate) & In-Flight Deduplication.
  * Renders instantly from memory cache if available while refreshing in background.
  */
-export async function apiGet<T>(url: string, ttlMs?: number): Promise<T> {
+export async function apiGet<T>(
+  url: string,
+  ttlMs?: number,
+  opts?: { bypassCache?: boolean }
+): Promise<T> {
   const ttl = ttlMs ?? defaultTtlFor(url);
+  const bypassCache = opts?.bypassCache === true;
   if (typeof window === "undefined") {
     const res = await fetch(url, { headers: buildHeaders() });
     if (!res.ok) throw new Error(`GET ${url} failed with status ${res.status}`);
@@ -48,8 +53,8 @@ export async function apiGet<T>(url: string, ttlMs?: number): Promise<T> {
 
   const hit = cache.get(key);
 
-  // 1. Fresh Cache Hit -> Instant Return
-  if (hit && hit.expires > now) {
+  // 1. Fresh Cache Hit -> Instant Return (skipped when bypassing cache)
+  if (!bypassCache && hit && hit.expires > now) {
     return hit.data as T;
   }
 
@@ -74,7 +79,7 @@ export async function apiGet<T>(url: string, ttlMs?: number): Promise<T> {
     }
   })();
 
-  if (hit && now - hit.fetchedAt < 300_000) {
+  if (!bypassCache && hit && now - hit.fetchedAt < 300_000) {
     // Return stale data immediately for 0ms page switch, trigger background revalidate
     inFlight.set(key, fetchPromise);
     return hit.data as T;
