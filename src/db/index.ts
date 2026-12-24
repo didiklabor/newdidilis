@@ -29,7 +29,8 @@ function getPool(): Pool {
   if (!state.pool) {
     state.pool = new Pool({
       connectionString: databaseUrl,
-      connectionTimeoutMillis: 5000,
+      // Neon auto-suspends idle compute; give cold starts extra headroom
+      connectionTimeoutMillis: 15000,
       max: 15,
       idleTimeoutMillis: 10000,
       keepAlive: true,

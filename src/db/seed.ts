@@ -1,4 +1,4 @@
-import { db, pool } from "./index";
+import { db, pool, isDbAvailable } from "./index";
 import {
   users,
   patients,
@@ -14,6 +14,12 @@ import { sql } from "drizzle-orm";
 
 async function seed() {
   console.log("🌱 Seeding database...");
+
+  // Ensure the connection pool is initialized before touching the db proxy
+  const available = await isDbAvailable();
+  if (!available) {
+    throw new Error("DATABASE_URL tidak tersedia atau database tidak dapat dihubungi");
+  }
 
   // Check if already seeded
   const existing = await db.select().from(users).limit(1);
