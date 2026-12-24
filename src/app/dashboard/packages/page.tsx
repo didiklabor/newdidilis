@@ -173,6 +173,7 @@ export default function PackagesPage() {
           {packages.map((pkg) => {
             const isExpanded = expanded.has(pkg.id);
             const pkgTotal = pkg.items.reduce((s, i) => s + parseFloat(i.price || "0"), 0);
+            const pkgOwnPrice = parseFloat(pkg.price || "0");
             const grouped: Record<string, PackageItem[]> = {};
             pkg.items.forEach((item) => {
               const cat = item.categoryName || "Lainnya";
@@ -191,10 +192,17 @@ export default function PackagesPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 mb-3 text-sm">
+                  <div className="flex items-center gap-4 mb-3 text-sm flex-wrap">
                     <span className="text-gray-600">📋 {pkg.items.length} pemeriksaan</span>
                     <span className="text-gray-400">|</span>
-                    <span className="font-semibold text-gray-900">Rp {packageTotal.toLocaleString("id-ID")}</span>
+                    {pkgOwnPrice > 0 ? (
+                      <span className="flex items-center gap-2">
+                        <span className="font-semibold text-emerald-700">Rp {parseInt(pkg.price || "0").toLocaleString("id-ID")}</span>
+                        <span className="text-xs text-gray-400">(katalog: Rp {pkgTotal.toLocaleString("id-ID")})</span>
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-gray-900">Rp {pkgTotal.toLocaleString("id-ID")}</span>
+                    )}
                   </div>
 
                   {/* Mini test list */}
@@ -249,7 +257,7 @@ export default function PackagesPage() {
       {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl w-full max-w-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
               <h2 className="text-lg font-semibold">{editing ? "Edit Paket" : "Buat Paket Baru"}</h2>
               <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600 text-xl">✕</button>
@@ -271,12 +279,35 @@ export default function PackagesPage() {
                 <input type="text" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="e.g., Paket pemeriksaan stroke/cerebrovascular" className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
               </div>
 
+              {/* Harga Paket — acuan sendiri, tidak menghitung dari katalog tes */}
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Harga Paket (Rp) *</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.price}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })}
+                  placeholder="e.g., 350000"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                  required
+                />
+                <p className="text-xs text-blue-600 mt-1.5">
+                  Harga paket berdiri sendiri — tidak dihitung otomatis dari harga katalog tes.
+                </p>
+                {selectedTests.length > 0 && (
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    Referensi: total harga katalog tes terpilih Rp {packageTotal.toLocaleString("id-ID")} (tidak dipakai sebagai harga paket)
+                  </p>
+                )}
+              </div>
+
               {/* Selected tests */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Pemeriksaan dalam Paket ({selectedTests.length})
                   {selectedTests.length > 0 && (
-                    <span className="ml-2 text-gray-400 font-normal">· Total: Rp {packageTotal.toLocaleString("id-ID")}</span>
+                    <span className="ml-2 text-gray-400 font-normal">· Total harga katalog: Rp {packageTotal.toLocaleString("id-ID")}</span>
                   )}
                 </label>
                 {selectedTests.length > 0 ? (

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
-import { labOrders, patients, doctors, orderItems, testCatalog } from "@/db/schema";
-import { eq, ilike, or, sql, desc, and, gte, lte } from "drizzle-orm";
+import { labOrders, patients, doctors, orderItems, testCatalog, testPackages, testPackageItems } from "@/db/schema";
+import { eq, ilike, or, sql, desc, and, gte, lte, inArray } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
-import { mockLabOrders, mockPatients, mockTestCatalog, addMockOrderItem } from "@/lib/mock-data";
+import { mockLabOrders, mockPatients, mockTestCatalog, mockTestPackages, addMockOrderItem } from "@/lib/mock-data";
 import { EGFREPICode, isCreatinineTestCode, isUreumTestCode } from "@/lib/egfr";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -187,6 +187,20 @@ export async function POST(request: NextRequest) {
     const currentYear = new Date().getFullYear();
     const nextId = Math.max(...mockLabOrders.map((o) => o.id)) + 1;
     const orderNo = "LAB-" + currentYear + "-" + String(nextId).padStart(4, "0");
+
+    // Harga paket punya acuan sendiri: bila tes yang dipilih persis sama
+    // dengan isi sebuah paket (dan paket punya harga sendiri), pakai harga paket.
+    const reqKey = JSON.stringify([...new Set(testIds as number[])].sort((a: number, b: number) => a - b));
+    const matchedPkg = mockTestPackages.find((p) => {
+      const key = JSON.stringify([...new Set(p.items.map((i) => i.testId))].sort((a: number, b: number) => a - b));
+      return key === reqKey && parseFloat(p.price || "0") > 0;
+    });
+    const catalogTotal = (testIds as number[]).reduce(
+      (s: number, id: number) => s + parseFloat(mockTestCatalog.find((t) => t.id === id)?.price || "0"),
+      0
+    );
+    const orderTotal = matchedPkg ? parseFloat(matchedPkg.price || "0") : catalogTotal;
+
     const newOrder = {
       id: nextId,
       orderNo,
@@ -211,7 +225,7 @@ export async function POST(request: NextRequest) {
       priority: priority || "normal",
       clinicalNotes: clinicalNotes || null,
       diagnosis: diagnosis || patient.diagnosis || null,
-      totalPrice: "0",
+      totalPrice: orderTotal.toString(),
       requestDate: new Date(),
       resultDate: null,
       createdAt: new Date(),
@@ -321,6 +335,36 @@ export async function POST(request: NextRequest) {
       0
     );
 
+    // Harga paket punya acuan sendiri (tidak mengacu harga katalog tes):
+    // bila tes yang dipilih persis sama dengan isi sebuah paket aktif yang
+    // memiliki harga sendiri, total tagihan = harga paket tersebut.
+    let totalPriceFinal = totalPrice;
+    const reqKey = JSON.stringify([...new Set(testIds as number[])].sort((a: number, b: number) => a - b));
+    const activePkgs = await db
+      .select({ id: testPackages.id, price: testPackages.price })
+      .from(testPackages)
+      .where(eq(testPackages.active, true));
+    if (activePkgs.length) {
+      const pkgItemRows = await db
+        .select({ packageId: testPackageItems.packageId, testId: testPackageItems.testId })
+        .from(testPackageItems)
+        .where(inArray(testPackageItems.packageId, activePkgs.map((p) => p.id)));
+      const itemsByPkg = new Map<number, number[]>();
+      for (const row of pkgItemRows) {
+        const arr = itemsByPkg.get(row.packageId) || [];
+        arr.push(row.testId);
+        itemsByPkg.set(row.packageId, arr);
+      }
+      for (const p of activePkgs) {
+        const ids = itemsByPkg.get(p.id) || [];
+        const key = JSON.stringify([...new Set(ids)].sort((a: number, b: number) => a - b));
+        if (key === reqKey && parseFloat(p.price || "0") > 0) {
+          totalPriceFinal = parseFloat(p.price || "0");
+          break;
+        }
+      }
+    }
+
     const now = new Date();
 
     const [order] = await db
@@ -337,7 +381,7 @@ export async function POST(request: NextRequest) {
         priority: priority || "normal",
         clinicalNotes: clinicalNotes || null,
         diagnosis: diagnosis || patient.diagnosis || null,
-        totalPrice: totalPrice.toString(),
+        totalPrice: totalPriceFinal.toString(),
         requestDate: now,
         createdBy: user.id,
         createdAt: now,

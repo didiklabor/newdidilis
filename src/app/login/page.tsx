@@ -43,23 +43,26 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex">
-      {/* Left Panel - Background Image */}
+      {/* Left Panel — full-bleed background image with modern glass description */}
       <div
-        className="hidden lg:flex lg:w-[70%] text-white flex-col justify-end items-start p-12 relative overflow-hidden"
+        className="hidden lg:flex lg:w-[70%] text-white flex-col justify-end items-start p-10 xl:p-14 relative overflow-hidden"
         style={{
           backgroundImage: "url('/login-bg.jpg')",
-          backgroundSize: "contain",
+          backgroundSize: "cover",
           backgroundRepeat: "no-repeat",
           backgroundPosition: "center",
         }}
       >
-        <div className="absolute inset-0 bg-gradient-to-t from-blue-900/80 via-blue-900/30 to-transparent" />
-        <div className="relative z-10 max-w-lg">
-          <p className="text-white/90 text-base leading-relaxed drop-shadow-lg font-medium">
-            Sistem terintegrasi untuk pengelolaan laboratorium klinik, mulai dari
-            pendaftaran pasien, permintaan pemeriksaan, input hasil, hingga
-            validasi dan pelaporan hasil laboratorium.
-          </p>
+        <div className="absolute inset-0 bg-gradient-to-t from-blue-950/70 via-blue-900/10 to-transparent" />
+        <div className="relative z-10 max-w-xl">
+          <div className="bg-white/10 backdrop-blur-md border border-white/25 rounded-2xl p-6 shadow-lg">
+            <span className="font-semibold text-lg tracking-wide">didiLIS</span>
+            <p className="text-white/95 text-sm xl:text-base leading-relaxed mt-2">
+              Sistem terintegrasi untuk pengelolaan laboratorium klinik, mulai dari
+              pendaftaran pasien, permintaan pemeriksaan, input hasil, hingga
+              validasi dan pelaporan hasil laboratorium.
+            </p>
+          </div>
         </div>
       </div>
 

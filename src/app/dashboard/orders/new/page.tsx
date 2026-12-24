@@ -138,6 +138,19 @@ function NewOrderContent() {
     0
   );
 
+  // Bila tes terpilih persis sama dengan isi sebuah paket yang punya harga
+  // sendiri, total biaya mengikuti harga paket (bukan penjumlahan katalog).
+  const selectedKey = JSON.stringify(
+    [...new Set(selectedTests.map((t) => t.id))].sort((a, b) => a - b)
+  );
+  const matchedPkg = packages.find((p) => {
+    const key = JSON.stringify(
+      [...new Set(p.items.map((i) => i.testId))].sort((a: number, b: number) => a - b)
+    );
+    return key === selectedKey && parseFloat(p.price || "0") > 0;
+  });
+  const matchedPkgPrice = matchedPkg ? parseFloat(matchedPkg.price || "0") : null;
+
   const handleSubmit = async () => {
     if (!selectedPatient || selectedTests.length === 0) return;
     setSaving(true);
@@ -428,6 +441,7 @@ function NewOrderContent() {
                 ) : (
                   packages.map((pkg) => {
                     const pkgTotal = pkg.items.reduce((s, i) => s + parseFloat(i.price || "0"), 0);
+                    const pkgOwnPrice = parseFloat(pkg.price || "0");
                     const allSelected =
                       pkg.items.length > 0 &&
                       pkg.items.every((pi) => selectedTests.find((st) => st.id === pi.testId));
@@ -453,12 +467,27 @@ function NewOrderContent() {
                             {pkg.description && (
                               <p className="text-xs text-gray-500 mt-1">{pkg.description}</p>
                             )}
-                            <div className="flex items-center gap-3 mt-2 text-xs text-gray-600">
+                            <div className="flex items-center gap-3 mt-2 text-xs text-gray-600 flex-wrap">
                               <span className="font-medium">{pkg.items.length} parameter</span>
                               <span>·</span>
-                              <span className="font-semibold text-emerald-700">
-                                Rp {pkgTotal.toLocaleString("id-ID")}
-                              </span>
+                              {pkgOwnPrice > 0 ? (
+                                <span className="flex items-center gap-1.5">
+                                  <span className="text-[11px] text-gray-500">Harga Paket:</span>
+                                  <span className="font-semibold text-emerald-700">
+                                    Rp {pkgOwnPrice.toLocaleString("id-ID")}
+                                  </span>
+                                  <span className="text-[11px] text-gray-400">
+                                    (katalog: Rp {pkgTotal.toLocaleString("id-ID")})
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="flex items-center gap-1.5">
+                                  <span className="text-[11px] text-gray-500">Total katalog:</span>
+                                  <span className="font-semibold text-emerald-700">
+                                    Rp {pkgTotal.toLocaleString("id-ID")}
+                                  </span>
+                                </span>
+                              )}
                             </div>
                             <div className="flex flex-wrap gap-1 mt-2">
                               {pkg.items.map((item, idx) => (
@@ -605,10 +634,18 @@ function NewOrderContent() {
                     <span>Jumlah Parameter:</span>
                     <span className="font-semibold text-gray-900">{selectedTests.length} item</span>
                   </div>
+                  {matchedPkg && matchedPkgPrice != null && (
+                    <div className="flex items-center justify-between text-xs text-gray-500">
+                      <span>Total harga katalog:</span>
+                      <span className="line-through">Rp {totalPrice.toLocaleString("id-ID")}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-sm">
-                    <span className="font-semibold text-gray-700">Total Biaya:</span>
+                    <span className="font-semibold text-gray-700">
+                      {matchedPkg ? "Total Biaya (Harga Paket):" : "Total Biaya:"}
+                    </span>
                     <span className="text-base font-bold text-emerald-700">
-                      Rp {totalPrice.toLocaleString("id-ID")}
+                      Rp {(matchedPkgPrice != null ? matchedPkgPrice : totalPrice).toLocaleString("id-ID")}
                     </span>
                   </div>
                 </div>

@@ -51,29 +51,17 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen flex">
-      {/* Left Panel */}
+      {/* Left Panel — full-bleed image only (no text, no icon) */}
       <div
-        className="hidden lg:flex lg:w-[70%] text-white flex-col justify-center items-center p-12 relative overflow-hidden"
+        className="hidden lg:block lg:w-[70%] relative overflow-hidden"
         style={{
           backgroundImage: "url('/login-bg.jpg')",
-          backgroundSize: "contain",
+          backgroundSize: "cover",
           backgroundRepeat: "no-repeat",
           backgroundPosition: "center",
         }}
       >
-        <div className="absolute inset-0 bg-gradient-to-t from-blue-900/80 via-blue-900/30 to-transparent" />
-        <div className="relative z-10 text-center max-w-md">
-          <div className="bg-white/20 backdrop-blur-sm w-24 h-24 rounded-2xl flex items-center justify-center mx-auto mb-8">
-            <svg className="w-14 h-14" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 0 1-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 0 1 4.5 0m0 0v5.714a2.25 2.25 0 0 0 .659 1.591L19 14.5M14.25 3.104c.251.023.501.05.75.082M19 14.5l-1.47 4.41a2.25 2.25 0 0 1-2.133 1.59H8.603a2.25 2.25 0 0 1-2.133-1.59L5 14.5m14 0H5" />
-            </svg>
-          </div>
-          <h1 className="text-4xl font-bold mb-4">LabKlinik LIS</h1>
-          <p className="text-xl text-blue-100 mb-6">Sistem Informasi Laboratorium Klinik</p>
-          <p className="text-blue-100/90 text-sm leading-relaxed">
-            Daftar untuk membuat akun baru dan mulai menggunakan sistem laboratorium klinik.
-          </p>
-        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-blue-900/25 via-transparent to-transparent" />
       </div>
 
       {/* Right Panel */}

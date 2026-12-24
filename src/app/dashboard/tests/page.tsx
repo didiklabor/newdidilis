@@ -398,13 +398,16 @@ export default function TestsPage() {
           onClick={() => setShowModal(false)}
         >
           <div
-            className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
-              <h2 className="text-lg font-semibold">
-                {editing ? "Edit Pemeriksaan" : "Tambah Pemeriksaan Baru"}
-              </h2>
+              <div>
+                <h2 className="text-lg font-semibold">
+                  {editing ? "Edit Pemeriksaan" : "Tambah Pemeriksaan Baru"}
+                </h2>
+                <p className="text-xs text-gray-400 mt-0.5">Form pemeriksaan laboratorium</p>
+              </div>
               <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600 text-xl">
                 ✕
               </button>
@@ -445,46 +448,53 @@ export default function TestsPage() {
                       + Tambah Kategori
                     </button>
                   )}
-                  {isSuperadmin && showCatForm && (
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        ref={newCategoryInputRef}
-                        type="text"
-                        value={newCategoryName}
-                        onChange={(e) => setNewCategoryName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            handleAddCategory();
-                          }
-                        }}
-                        placeholder="Nama kategori baru"
-                        maxLength={100}
-                        autoFocus
-                        className="flex-1 px-3 py-1.5 border border-blue-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddCategory}
-                        disabled={addingCategory}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {addingCategory ? "Menyimpan..." : "Simpan"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowCatForm(false);
-                          setNewCategoryName("");
-                        }}
-                        className="px-2.5 py-1.5 border border-gray-300 text-gray-600 rounded-lg text-xs font-medium hover:bg-gray-50"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  )}
                 </div>
               </div>
+
+              {isSuperadmin && showCatForm && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <label className="block text-sm font-medium text-blue-800 mb-2">Tambah Kategori Baru</label>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      ref={newCategoryInputRef}
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddCategory();
+                        }
+                      }}
+                      placeholder="Nama kategori baru"
+                      maxLength={100}
+                      autoFocus
+                      className="flex-1 min-w-[200px] px-3 py-2 border border-blue-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCategory}
+                      disabled={addingCategory}
+                      className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium disabled:opacity-50 whitespace-nowrap shadow-sm"
+                    >
+                      {addingCategory ? "Menyimpan..." : "💾 Simpan"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCatForm(false);
+                        setNewCategoryName("");
+                      }}
+                      className="px-4 py-2 border border-gray-300 bg-white text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50 whitespace-nowrap"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-blue-500 mt-2">
+                    Kategori baru langsung tersedia di dropdown untuk semua akun user.
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Nama Pemeriksaan *</label>
