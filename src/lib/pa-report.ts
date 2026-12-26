@@ -208,10 +208,14 @@ function signatureHtml(p: PaReportData): string {
 }
 
 function footerHtml(lh: PaLetterhead | null): string {
-  const inst = lh?.hospitalName?.trim() ? esc(lh.hospitalName.trim()) : "Sistem Informasi Laboratorium";
+  const parts = [
+    `Dicetak pada: ${format(new Date(), "dd/MM/yyyy HH:mm:ss")}`,
+    lh?.hospitalName?.trim() ? esc(lh.hospitalName.trim()) : "",
+    "Sistem Informasi Laboratorium Klinik (LIS)",
+  ].filter(Boolean);
   return `<div data-block style="padding-top:20px;">
     <div style="border-top:1px solid #cbd5e1; padding-top:6px; font-size:9px; color:#64748b;">
-      Dicetak pada: ${format(new Date(), "dd/MM/yyyy HH:mm:ss")} &nbsp;•&nbsp; ${inst} &nbsp;•&nbsp; Sistem Informasi Laboratorium Klinik (LIS)
+      ${parts.join(" &nbsp;•&nbsp; ")}
     </div>
   </div>`;
 }
