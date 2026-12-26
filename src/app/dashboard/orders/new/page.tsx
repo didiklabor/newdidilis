@@ -79,6 +79,7 @@ function NewOrderContent() {
   const [testSearch, setTestSearch] = useState("");
   const [showDropdown, setShowDropdown] = useState(false);
   const [testTab, setTestTab] = useState<"item" | "paket">("item");
+  const [poliOptions, setPoliOptions] = useState<string[]>([]);
 
   useEffect(() => {
     Promise.all([
@@ -92,6 +93,11 @@ function NewOrderContent() {
       setDoctorsList(dData.doctors || []);
       setTests(tData.tests || []);
       setPackages(pkgData.packages || []);
+
+      // Master Poli untuk pilihan ruang/unit (dikelola di menu Dokter Pengirim)
+      apiGet<{ polis?: { id: number; name: string; active?: boolean }[] }>("/api/polis", 60_000)
+        .then((d) => setPoliOptions((d.polis || []).filter((x) => x.active !== false).map((x) => x.name)))
+        .catch(() => setPoliOptions([]));
 
       // Auto-select patient if preselected in query
       if (preselectedPatientId) {
@@ -357,11 +363,17 @@ function NewOrderContent() {
                 <label className="block text-sm font-medium text-gray-700 mb-1">Ruang / Unit Perawatan</label>
                 <input
                   type="text"
+                  list="order-rooms-list"
                   value={room}
                   onChange={(e) => setRoom(e.target.value)}
                   placeholder="e.g., IGD, Poli Umum, Rawat Inap Melati..."
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                 />
+                <datalist id="order-rooms-list">
+                  {poliOptions.map((r) => (
+                    <option key={r} value={r} />
+                  ))}
+                </datalist>
               </div>
 
               <div>

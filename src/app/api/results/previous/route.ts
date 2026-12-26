@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDbAvailable } from "@/db";
 import { getMockOrderItems, mockLabOrders, getMockOrdersByMRN } from "@/lib/mock-data";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 
 export async function GET(request: NextRequest) {
   const user = await getAuthUser();
@@ -46,6 +47,9 @@ export async function GET(request: NextRequest) {
     const { labOrders, orderItems, testCatalog, patients } = await import("@/db/schema");
     const { eq, and, sql, inArray } = await import("drizzle-orm");
 
+    // Multi-tenant guard: riwayat hasil hanya dari pasien tenant sendiri
+    const tenantId = await getEffectiveTenantId(user);
+
     const patientOrders = await db
       .select({ id: labOrders.id, orderNo: labOrders.orderNo, createdAt: labOrders.createdAt })
       .from(labOrders)
@@ -53,6 +57,7 @@ export async function GET(request: NextRequest) {
       .where(
         and(
           eq(patients.medicalRecordNo, mrn),
+          eq(patients.tenantId, tenantId),
           excludeOrderId ? sql`${labOrders.id} != ${parseInt(excludeOrderId)}` : undefined
         )
       )

@@ -3,6 +3,7 @@ import { db, isDbAvailable } from "@/db";
 import { labOrders, patients, orderItems } from "@/db/schema";
 import { eq, sql, count, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockLabOrders, mockPatients, getMockOrderItems } from "@/lib/mock-data";
 
 function getMockDashboard(viewAsUserId?: number) {
@@ -73,9 +74,11 @@ export async function GET() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const viewAsCondition = viewAsUserId ? eq(labOrders.createdBy, viewAsUserId) : undefined;
-    const patientViewAsCondition = viewAsUserId ? eq(patients.createdBy, viewAsUserId) : undefined;
-    const aggWhere = viewAsUserId ? sql`created_by = ${viewAsUserId}` : sql`TRUE`;
+    // Multi-tenant: statistik hanya dari data tenant sendiri
+    const tenantId = await getEffectiveTenantId(user);
+    const orderTenantCondition = eq(labOrders.tenantId, tenantId);
+    const patientTenantCondition = eq(patients.tenantId, tenantId);
+    const aggWhere = sql`tenant_id = ${tenantId}`;
 
     // Consolidated 4 parallel queries instead of 5 unoptimized queries
     const [
@@ -84,9 +87,7 @@ export async function GET() {
       recentOrders,
       pendingResults,
     ] = await Promise.all([
-      viewAsUserId
-        ? db.select({ count: count() }).from(patients).where(patientViewAsCondition)
-        : db.select({ count: count() }).from(patients),
+      db.select({ count: count() }).from(patients).where(patientTenantCondition),
       db.execute(sql`
         SELECT
           count(*)::int AS total_orders,
@@ -114,12 +115,10 @@ export async function GET() {
       })
         .from(labOrders)
         .innerJoin(patients, eq(labOrders.patientId, patients.id))
-        .where(viewAsCondition)
+        .where(orderTenantCondition)
         .orderBy(sql`${labOrders.createdAt} DESC`)
         .limit(10),
-      viewAsUserId
-        ? db.select({ count: count() }).from(orderItems).innerJoin(labOrders, eq(orderItems.orderId, labOrders.id)).where(and(eq(orderItems.resultStatus, "pending"), viewAsCondition))
-        : db.select({ count: count() }).from(orderItems).where(eq(orderItems.resultStatus, "pending")),
+      db.select({ count: count() }).from(orderItems).innerJoin(labOrders, eq(orderItems.orderId, labOrders.id)).where(and(eq(orderItems.resultStatus, "pending"), orderTenantCondition)),
     ]);
 
     const agg = aggRows.rows[0] as any;

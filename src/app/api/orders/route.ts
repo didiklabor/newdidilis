@@ -3,6 +3,7 @@ import { db, isDbAvailable } from "@/db";
 import { labOrders, patients, doctors, orderItems, testCatalog, testPackages, testPackageItems } from "@/db/schema";
 import { eq, ilike, or, sql, desc, and, gte, lte, inArray } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockLabOrders, mockPatients, mockTestCatalog, mockTestPackages, addMockOrderItem } from "@/lib/mock-data";
 import { EGFREPICode, isCreatinineTestCode, isUreumTestCode } from "@/lib/egfr";
 
@@ -67,10 +68,11 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(request.nextUrl.searchParams.get("limit") || "20");
     const offset = (page - 1) * limit;
 
+    // Multi-tenant: setiap akun hanya melihat order tenant-nya sendiri
+    const tenantId = await getEffectiveTenantId(user);
+
     const conditions: any[] = [];
-    if (viewAsUserId) {
-      conditions.push(eq(labOrders.createdBy, viewAsUserId));
-    }
+    conditions.push(eq(labOrders.tenantId, tenantId));
     if (recent24 && !search) {
       conditions.push(sql`${labOrders.createdAt} >= now() - interval '24 hours'`);
     }
@@ -282,12 +284,14 @@ export async function POST(request: NextRequest) {
     const [patient] = await db
       .select()
       .from(patients)
-      .where(eq(patients.id, patientId))
+      .where(and(eq(patients.id, patientId), eq(patients.tenantId, await getEffectiveTenantId(user))))
       .limit(1);
 
     if (!patient) {
       return NextResponse.json({ error: "Pasien tidak ditemukan" }, { status: 404 });
     }
+
+    const tenantId = await getEffectiveTenantId(user);
 
     const currentYear = new Date().getFullYear();
 
@@ -384,6 +388,7 @@ export async function POST(request: NextRequest) {
         totalPrice: totalPriceFinal.toString(),
         requestDate: now,
         createdBy: user.id,
+        tenantId,
         createdAt: now,
         updatedAt: now,
       })

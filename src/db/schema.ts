@@ -91,6 +91,8 @@ export const patients = pgTable(
   doctorId: integer("doctor_id").references(() => doctors.id),
   room: varchar("room", { length: 100 }),
   diagnosis: text("diagnosis"),
+  // Multi-tenant: owner account (tenant root user id)
+  tenantId: integer("tenant_id"),
   createdBy: integer("created_by").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -101,11 +103,14 @@ export const patients = pgTable(
     index("idx_patients_created_at").on(table.createdAt),
     index("idx_patients_no_lab").on(table.noLab),
     index("idx_patients_no_permintaan").on(table.noPermintaan),
+    index("idx_patients_tenant_id").on(table.tenantId),
   ]
 );
 
 // Doctors (referring physicians)
-export const doctors = pgTable("doctors", {
+export const doctors = pgTable(
+  "doctors",
+  {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 255 }).notNull(),
   specialization: varchar("specialization", { length: 255 }),
@@ -114,8 +119,81 @@ export const doctors = pgTable("doctors", {
   hospital: varchar("hospital", { length: 255 }),
   licenseNo: varchar("license_no", { length: 100 }),
   active: boolean("active").notNull().default(true),
+  // Multi-tenant: owner account (tenant root user id)
+  tenantId: integer("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+},
+  (table) => [index("idx_doctors_tenant_id").on(table.tenantId)]
+);
+
+// Poli master data (poliklinik / ruangan pelayanan)
+export const polis = pgTable(
+  "polis",
+  {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  active: boolean("active").notNull().default(true),
+  tenantId: integer("tenant_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+},
+  (table) => [index("idx_polis_tenant_id").on(table.tenantId)]
+);
+
+// Status pembayaran master data
+export const paymentStatuses = pgTable(
+  "payment_statuses",
+  {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  active: boolean("active").notNull().default(true),
+  tenantId: integer("tenant_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+},
+  (table) => [index("idx_payment_statuses_tenant_id").on(table.tenantId)]
+);
+
+// Pasien Patologi Anatomik (PA)
+export const paPatients = pgTable(
+  "pa_patients",
+  {
+  id: serial("id").primaryKey(),
+  noRm: varchar("no_rm", { length: 50 }),
+  noPa: varchar("no_pa", { length: 50 }),
+  name: varchar("name", { length: 255 }).notNull(),
+  dateOfBirth: varchar("date_of_birth", { length: 10 }),
+  age: varchar("age", { length: 50 }),
+  gender: varchar("gender", { length: 20 }),
+  address: text("address"),
+  asalRuangan: varchar("asal_ruangan", { length: 255 }),
+  birthPlace: varchar("birth_place", { length: 255 }),
+  nik: varchar("nik", { length: 30 }),
+  phone: varchar("phone", { length: 50 }),
+  sampleLocation: varchar("sample_location", { length: 255 }),
+  malignant: boolean("malignant"),
+  receiveDate: varchar("receive_date", { length: 10 }),
+  reportDate: varchar("report_date", { length: 10 }),
+  referralSource: varchar("referral_source", { length: 255 }),
+  paymentStatus: varchar("payment_status", { length: 255 }),
+  doctorId: integer("doctor_id"),
+  doctorName: varchar("doctor_name", { length: 255 }),
+  examinationType: varchar("examination_type", { length: 255 }),
+  diagnosis: text("diagnosis"),
+  tenantId: integer("tenant_id"),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+},
+  (table) => [
+    index("idx_pa_patients_tenant_id").on(table.tenantId),
+    index("idx_pa_patients_no_pa").on(table.noPa),
+    index("idx_pa_patients_no_rm").on(table.noRm),
+    index("idx_pa_patients_created_at").on(table.createdAt),
+  ]
+);
 
 // Test categories
 export const testCategories = pgTable("test_categories", {
@@ -174,6 +252,8 @@ export const labOrders = pgTable(
   validatedAt: timestamp("validated_at"),
   validatedBy: integer("validated_by").references(() => users.id),
   createdBy: integer("created_by").references(() => users.id),
+  // Multi-tenant: owner account (tenant root user id)
+  tenantId: integer("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 },
@@ -187,6 +267,7 @@ export const labOrders = pgTable(
     index("idx_lab_orders_request_date").on(table.requestDate),
     index("idx_lab_orders_no_lab").on(table.noLab),
     index("idx_lab_orders_no_permintaan").on(table.noPermintaan),
+    index("idx_lab_orders_tenant_id").on(table.tenantId),
   ]
 );
 

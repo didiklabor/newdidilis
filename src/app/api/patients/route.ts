@@ -3,6 +3,7 @@ import { db, isDbAvailable } from "@/db";
 import { patients, doctors } from "@/db/schema";
 import { eq, ilike, or, sql, desc, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockPatients } from "@/lib/mock-data";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -70,10 +71,11 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(request.nextUrl.searchParams.get("limit") || "20");
     const offset = (page - 1) * limit;
 
+    // Multi-tenant: setiap akun hanya melihat data tenant-nya sendiri
+    const tenantId = await getEffectiveTenantId(user);
+
     const conditions: any[] = [];
-    if (viewAsUserId) {
-      conditions.push(eq(patients.createdBy, viewAsUserId));
-    }
+    conditions.push(eq(patients.tenantId, tenantId));
     if (recent24 && !search) {
       conditions.push(sql`${patients.createdAt} >= now() - interval '24 hours'`);
     }
@@ -283,12 +285,17 @@ export async function POST(request: NextRequest) {
       calculatedAge = `${years} Tahun`;
     }
 
-    // Safely validate doctorId foreign key
+    // Safely validate doctorId foreign key (hanya dokter milik tenant ini)
     let validDoctorId: number | null = null;
     if (doctorId) {
       const parsed = parseInt(String(doctorId));
       if (!isNaN(parsed) && parsed > 0) {
-        const doc = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.id, parsed)).limit(1);
+        const tenantId = await getEffectiveTenantId(user);
+        const doc = await db
+          .select({ id: doctors.id })
+          .from(doctors)
+          .where(and(eq(doctors.id, parsed), eq(doctors.tenantId, tenantId)))
+          .limit(1);
         if (doc.length > 0) validDoctorId = parsed;
       }
     }
@@ -321,6 +328,7 @@ export async function POST(request: NextRequest) {
         doctorId: validDoctorId,
         room: room || null,
         diagnosis: diagnosis || null,
+        tenantId: await getEffectiveTenantId(user),
         createdBy: validCreatedBy,
         createdAt: new Date(),
         updatedAt: new Date(),

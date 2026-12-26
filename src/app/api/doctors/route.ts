@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { doctors } from "@/db/schema";
-import { eq, ilike, or, desc } from "drizzle-orm";
+import { eq, ilike, or, desc, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockDoctors } from "@/lib/mock-data";
 
 export async function GET(request: NextRequest) {
@@ -28,17 +29,23 @@ export async function GET(request: NextRequest) {
   const search = request.nextUrl.searchParams.get("search") || "";
 
   try {
-    const conditions = search
-      ? or(
+    // Multi-tenant: setiap akun hanya melihat dokter milik tenant-nya sendiri
+    const tenantId = await getEffectiveTenantId(user);
+
+    const conditions: any[] = [eq(doctors.tenantId, tenantId)];
+    if (search) {
+      conditions.push(
+        or(
           ilike(doctors.name, `%${search}%`),
           ilike(doctors.specialization, `%${search}%`)
-        )
-      : undefined;
+        )!
+      );
+    }
 
     const data = await db
       .select()
       .from(doctors)
-      .where(conditions)
+      .where(and(...conditions))
       .orderBy(desc(doctors.createdAt));
 
     return NextResponse.json({ doctors: data });
@@ -67,7 +74,25 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const [doctor] = await db.insert(doctors).values(body).returning();
+    const tenantId = await getEffectiveTenantId(user);
+
+    // Cegah duplikat nama dokter pada tenant yang sama
+    const existing = await db
+      .select({ id: doctors.id })
+      .from(doctors)
+      .where(and(eq(doctors.tenantId, tenantId), ilike(doctors.name, body.name?.trim())))
+      .limit(1);
+    if (existing.length > 0) {
+      return NextResponse.json(
+        { error: `Dokter "${body.name}" sudah terdaftar` },
+        { status: 409 }
+      );
+    }
+
+    const [doctor] = await db
+      .insert(doctors)
+      .values({ ...body, tenantId })
+      .returning();
     return NextResponse.json({ doctor }, { status: 201 });
   } catch (error) {
     console.error("Create doctor error:", error);

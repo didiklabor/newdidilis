@@ -3,6 +3,7 @@ import { db, isDbAvailable } from "@/db";
 import { labOrders, patients, doctors, orderItems, testCatalog, testCategories } from "@/db/schema";
 import { eq, and, gte, lte, sql, desc, ilike, or } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockLabOrders, getMockOrderItems } from "@/lib/mock-data";
 
 export async function GET(request: NextRequest) {
@@ -59,11 +60,11 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // Multi-tenant: laporan parameter hanya dari data tenant sendiri
+    const tenantId = await getEffectiveTenantId(user);
     const conditions = [];
 
-    if (viewAsUserId) {
-      conditions.push(eq(labOrders.createdBy, viewAsUserId));
-    }
+    conditions.push(eq(labOrders.tenantId, tenantId));
     if (dateFrom) {
       conditions.push(gte(labOrders.createdAt, new Date(dateFrom)));
     }

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { patients, labOrders, doctors } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockPatients, mockLabOrders } from "@/lib/mock-data";
 
 export async function GET(
@@ -25,6 +26,8 @@ export async function GET(
   }
 
   try {
+    // Multi-tenant guard: hanya pasien milik tenant sendiri
+    const tenantId = await getEffectiveTenantId(user);
     const [patient] = await db
       .select({
         id: patients.id,
@@ -50,7 +53,7 @@ export async function GET(
       })
       .from(patients)
       .leftJoin(doctors, eq(patients.doctorId, doctors.id))
-      .where(eq(patients.id, parseInt(id)))
+      .where(and(eq(patients.id, parseInt(id)), eq(patients.tenantId, tenantId)))
       .limit(1);
 
     if (!patient) {
@@ -130,6 +133,17 @@ export async function PUT(
   try {
     const body = await request.json();
 
+    // Multi-tenant guard: pastikan pasien milik tenant sendiri sebelum update
+    const tenantId = await getEffectiveTenantId(user);
+    const owned = await db
+      .select({ id: patients.id })
+      .from(patients)
+      .where(and(eq(patients.id, parseInt(id)), eq(patients.tenantId, tenantId)))
+      .limit(1);
+    if (owned.length === 0) {
+      return NextResponse.json({ error: "Pasien tidak ditemukan" }, { status: 404 });
+    }
+
     const updateData: Record<string, unknown> = {
       updatedAt: new Date(),
     };
@@ -199,7 +213,15 @@ export async function DELETE(
   }
 
   try {
-    await db.delete(patients).where(eq(patients.id, parseInt(id)));
+    // Multi-tenant guard: hanya pasien milik tenant sendiri yang bisa dihapus
+    const tenantId = await getEffectiveTenantId(user);
+    const result = await db
+      .delete(patients)
+      .where(and(eq(patients.id, parseInt(id)), eq(patients.tenantId, tenantId)))
+      .returning({ id: patients.id });
+    if (result.length === 0) {
+      return NextResponse.json({ error: "Pasien tidak ditemukan" }, { status: 404 });
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Delete patient error:", error);

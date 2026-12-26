@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { labOrders, patients, doctors, orderItems, testCatalog, testCategories } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockLabOrders, getMockOrderItems, ensureMockEgfrForOrder } from "@/lib/mock-data";
 import { ensureAndComputeEgfr } from "@/lib/egfr-service";
 
@@ -29,6 +30,8 @@ export async function GET(
   }
 
   try {
+    // Multi-tenant guard: hanya order milik tenant sendiri
+    const tenantId = await getEffectiveTenantId(user);
     const [order] = await db
       .select({
         id: labOrders.id,
@@ -66,7 +69,7 @@ export async function GET(
       .from(labOrders)
       .innerJoin(patients, eq(labOrders.patientId, patients.id))
       .leftJoin(doctors, eq(labOrders.doctorId, doctors.id))
-      .where(eq(labOrders.id, orderId))
+      .where(and(eq(labOrders.id, orderId), eq(labOrders.tenantId, tenantId)))
       .limit(1);
 
     if (!order) {
@@ -157,6 +160,17 @@ export async function PUT(
   try {
     const body = await request.json();
 
+    // Multi-tenant guard: pastikan order milik tenant sendiri sebelum update
+    const tenantId = await getEffectiveTenantId(user);
+    const owned = await db
+      .select({ id: labOrders.id })
+      .from(labOrders)
+      .where(and(eq(labOrders.id, parseInt(id)), eq(labOrders.tenantId, tenantId)))
+      .limit(1);
+    if (owned.length === 0) {
+      return NextResponse.json({ error: "Order tidak ditemukan" }, { status: 404 });
+    }
+
     const updateData: Record<string, unknown> = { updatedAt: new Date() };
 
     if (body.status) updateData.status = body.status;
@@ -220,7 +234,15 @@ export async function DELETE(
   }
 
   try {
-    await db.delete(labOrders).where(eq(labOrders.id, orderId));
+    // Multi-tenant guard: hanya order milik tenant sendiri yang bisa dihapus
+    const tenantId = await getEffectiveTenantId(user);
+    const result = await db
+      .delete(labOrders)
+      .where(and(eq(labOrders.id, orderId), eq(labOrders.tenantId, tenantId)))
+      .returning({ id: labOrders.id });
+    if (result.length === 0) {
+      return NextResponse.json({ error: "Order tidak ditemukan" }, { status: 404 });
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Delete order error:", error);
