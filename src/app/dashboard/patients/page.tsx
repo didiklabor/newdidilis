@@ -1740,9 +1740,9 @@ function PaPatientsSection({
             <div>
               <label className="block text-[11px] font-semibold text-gray-500 mb-1">Filter Rentang Tanggal</label>
               <div className="flex items-center gap-1.5">
-                <input type="date" value={paDateFrom} onChange={(e) => setPaDateFrom(e.target.value)} className={inputCls} title="Dari tanggal" />
-                <span className="text-gray-400 text-xs">s/d</span>
-                <input type="date" value={paDateTo} onChange={(e) => setPaDateTo(e.target.value)} className={inputCls} title="Sampai tanggal" />
+                <input type="date" value={paDateFrom} onChange={(e) => setPaDateFrom(e.target.value)} className={inputCls + " min-w-0 flex-1"} title="Dari tanggal" />
+                <span className="text-gray-400 text-xs shrink-0">s/d</span>
+                <input type="date" value={paDateTo} onChange={(e) => setPaDateTo(e.target.value)} className={inputCls + " min-w-0 flex-1"} title="Sampai tanggal" />
               </div>
             </div>
             <div>
