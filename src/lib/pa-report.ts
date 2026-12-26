@@ -146,11 +146,11 @@ function titleHtml(p: PaReportData): string {
 function identityHtml(p: PaReportData): string {
   const tdL = "font-size:12px; padding:3px 0; vertical-align:top; width:150px; white-space:nowrap;";
   const tdC = "font-size:12px; padding:3px 0; vertical-align:top; width:10px;";
-  const tdV = "font-size:12px; padding:3px 0; vertical-align:top;";
+  const tdV = "font-size:12px; padding:3px 28px 3px 0; vertical-align:top;";
   const row = (l1: string, v1: string, l2: string, v2: string) => `
     <tr>
       <td style="${tdL}">${l1}</td><td style="${tdC}">:</td><td style="${tdV}">${v1}</td>
-      <td style="${tdL}">${l2}</td><td style="${tdC}">:</td><td style="${tdV}">${v2}</td>
+      ${l2 ? `<td style="${tdL}">${l2}</td><td style="${tdC}">:</td><td style="${tdV}">${v2}</td>` : "<td style=\"width:150px;\"></td><td></td><td></td>"}
     </tr>`;
 
   const rows = [
@@ -168,7 +168,7 @@ function identityHtml(p: PaReportData): string {
   const diagRow = p.diagnosis && p.diagnosis.trim()
     ? `<tr>
         <td style="${tdL}">Diagnosis / Klinis</td><td style="${tdC}">:</td>
-        <td colspan="4" style="${tdV} font-style:italic;">${esc(p.diagnosis.trim())}</td>
+        <td colspan="4" style="${tdV} padding-right:0; font-style:italic;">${esc(p.diagnosis.trim())}</td>
       </tr>`
     : "";
 
