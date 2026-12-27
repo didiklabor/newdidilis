@@ -3,6 +3,7 @@ import { db, isDbAvailable } from "@/db";
 import { letterheadSettings } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockLetterhead } from "@/lib/mock-data";
 
 export async function GET() {
@@ -16,7 +17,13 @@ export async function GET() {
   }
 
   try {
-    const [settings] = await db.select().from(letterheadSettings).limit(1);
+    // Multi-tenant: kop surat milik akun login (dan sub-akunnya)
+    const tenantId = await getEffectiveTenantId(user);
+    const [settings] = await db
+      .select()
+      .from(letterheadSettings)
+      .where(eq(letterheadSettings.tenantId, tenantId))
+      .limit(1);
     return NextResponse.json({ settings: settings || null });
   } catch (error) {
     console.error("Get letterhead error:", error);
@@ -49,7 +56,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { pemda, hospitalName, hospitalAddress, hospitalEmail, hospitalPhone, logoLeft, logoRight } = body;
 
-    const [existing] = await db.select().from(letterheadSettings).limit(1);
+    // Multi-tenant: simpan kop surat milik akun login
+    const tenantId = await getEffectiveTenantId(user);
+    const [existing] = await db
+      .select()
+      .from(letterheadSettings)
+      .where(eq(letterheadSettings.tenantId, tenantId))
+      .limit(1);
 
     let settings;
     if (existing) {
@@ -78,6 +91,7 @@ export async function POST(request: NextRequest) {
           hospitalPhone: hospitalPhone || null,
           logoLeft: logoLeft || null,
           logoRight: logoRight || null,
+          tenantId,
         })
         .returning();
     }

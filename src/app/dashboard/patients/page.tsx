@@ -9,7 +9,6 @@ import {
   PA_TEMPLATES,
   printPaReport,
   exportPaReportPdf,
-  buildAtlmQrText,
   buildDoctorQrText,
   type PaLetterhead,
   type PaQrAssets,
@@ -1285,10 +1284,9 @@ function PaPatientsSection({
   const [paPdfPreparing, setPaPdfPreparing] = useState<number | null>(null);
   const [paExporting, setPaExporting] = useState(false);
 
-  // Pengaturan penanggung jawab lab + nama lengkap ATLM yang login (untuk QR tanda tangan elektronik)
+  // Pengaturan penanggung jawab lab (untuk QR tanda tangan elektronik laporan PA)
   const [dokterPjPa, setDokterPjPa] = useState("");
   const [dokterPjKlinik, setDokterPjKlinik] = useState("");
-  const [atlmFullName, setAtlmFullName] = useState("");
   // Dialog pilihan mode cetak/PDF: lengkap (dengan identitas tambahan) atau tanpa identitas tambahan
   const [paPrintChoice, setPaPrintChoice] = useState<{ p: PaPatient; mode: "print" | "pdf" } | null>(null);
   const [paChoicePreparing, setPaChoicePreparing] = useState(false);
@@ -1317,11 +1315,6 @@ function PaPatientsSection({
         setDokterPjPa(String(s["dokterPjPa"] || ""));
         setDokterPjKlinik(String(s["dokterPjKlinik"] || ""));
       })
-      .catch(() => {});
-    // Nama lengkap dan gelar ATLM/petugas yang login (untuk QR Petugas Laboratorium)
-    fetch("/api/auth/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setAtlmFullName(String(d?.user?.fullNameTitle || d?.user?.name || "")))
       .catch(() => {});
   }, []);
 
@@ -1682,15 +1675,13 @@ function PaPatientsSection({
     });
   }, [paList, paSearch, paDateField, paDateFrom, paDateTo, paRoomFilter, paReferralFilter, paPaymentFilter, paDoctorFilter, paExamFilter, paMalignantFilter]);
 
-  /** Bangun aset QR tanda tangan elektronik (Penanggung Jawab + Petugas Laboratorium) */
+  /** Bangun aset QR tanda tangan elektronik laporan PA (1 QR: Dokter Pemeriksa) */
   const buildPaQrAssets = async (p: PaPatient): Promise<PaQrAssets | null> => {
     try {
       const QRCode = (await import("qrcode")).default;
       const printedAt = new Date();
       const hospitalName = (letterhead?.hospitalName || "").trim();
       const doctorName = (dokterPjPa || dokterPjKlinik || "").trim();
-      const atlmName = (atlmFullName || "").trim();
-      const patientLine = `${(p.name || "-").trim()}, ${format(printedAt, "dd MMMM yyyy", { locale: idLocale })}`;
 
       const doctorText = buildDoctorQrText({
         patientName: p.name || "-",
@@ -1699,20 +1690,14 @@ function PaPatientsSection({
         noRm: p.noRm,
         printedAt,
       });
-      const atlmText = buildAtlmQrText({
-        patientName: p.name || "-",
-        hospitalName,
-        atlmName,
-        noRm: p.noRm,
-        printedAt,
+
+      const doctorDataUrl = await QRCode.toDataURL(doctorText, {
+        width: 320,
+        margin: 1,
+        errorCorrectionLevel: "M",
       });
 
-      const [doctorDataUrl, atlmDataUrl] = await Promise.all([
-        QRCode.toDataURL(doctorText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
-        QRCode.toDataURL(atlmText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
-      ]);
-
-      return { doctorDataUrl, atlmDataUrl, doctorName, atlmName, patientLine };
+      return { doctorDataUrl, doctorName };
     } catch (err) {
       console.error("Gagal membuat QR:", err);
       return null;

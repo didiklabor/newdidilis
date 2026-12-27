@@ -311,11 +311,21 @@ export async function POST(request: NextRequest) {
       .select()
       .from(testCatalog)
       .where(
-        sql`${testCatalog.id} IN (${sql.join(
-          testIds.map((id: number) => sql`${id}`),
-          sql`, `
-        )})`
+        and(
+          eq(testCatalog.tenantId, tenantId),
+          sql`${testCatalog.id} IN (${sql.join(
+            testIds.map((id: number) => sql`${id}`),
+            sql`, `
+          )})`
+        )
       );
+
+    if (tests.length === 0) {
+      return NextResponse.json(
+        { error: "Pemeriksaan tidak ditemukan di katalog akun Anda" },
+        { status: 400 }
+      );
+    }
 
     tests.sort((a, b) => testIds.indexOf(a.id) - testIds.indexOf(b.id));
 
@@ -326,7 +336,7 @@ export async function POST(request: NextRequest) {
       const egfr = await db
         .select()
         .from(testCatalog)
-        .where(eq(testCatalog.code, EGFREPICode))
+        .where(and(eq(testCatalog.code, EGFREPICode), eq(testCatalog.tenantId, tenantId)))
         .limit(1);
       if (egfr[0] && !tests.some((t) => t.id === egfr[0].id)) {
         autoTests = egfr;
@@ -347,7 +357,7 @@ export async function POST(request: NextRequest) {
     const activePkgs = await db
       .select({ id: testPackages.id, price: testPackages.price })
       .from(testPackages)
-      .where(eq(testPackages.active, true));
+      .where(and(eq(testPackages.active, true), eq(testPackages.tenantId, tenantId)));
     if (activePkgs.length) {
       const pkgItemRows = await db
         .select({ packageId: testPackageItems.packageId, testId: testPackageItems.testId })

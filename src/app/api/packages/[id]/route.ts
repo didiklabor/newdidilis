@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { testPackages, testPackageItems, testCatalog, testCategories } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockTestPackages } from "@/lib/mock-data";
 
 export async function PUT(
@@ -49,6 +50,9 @@ export async function PUT(
     const body = await request.json();
     const { code, name, description, price, testIds } = body;
 
+    // Multi-tenant: hanya paket milik akun login yang dapat diubah
+    const tenantId = await getEffectiveTenantId(user);
+
     const [pkg] = await db
       .update(testPackages)
       .set({
@@ -58,7 +62,7 @@ export async function PUT(
         price: price || "0",
         updatedAt: new Date(),
       })
-      .where(eq(testPackages.id, pkgId))
+      .where(and(eq(testPackages.id, pkgId), eq(testPackages.tenantId, tenantId)))
       .returning();
 
     if (!pkg) return NextResponse.json({ error: "Paket tidak ditemukan" }, { status: 404 });
@@ -115,7 +119,9 @@ export async function DELETE(
   }
 
   try {
-    await db.delete(testPackages).where(eq(testPackages.id, pkgId));
+    // Multi-tenant: hanya paket milik akun login yang dapat dihapus
+    const tenantId = await getEffectiveTenantId(user);
+    await db.delete(testPackages).where(and(eq(testPackages.id, pkgId), eq(testPackages.tenantId, tenantId)));
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json({ error: "Gagal menghapus paket" }, { status: 400 });

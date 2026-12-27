@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { testPackages, testPackageItems, testCatalog, testCategories } from "@/db/schema";
-import { eq, sql, ilike, or, inArray } from "drizzle-orm";
+import { eq, sql, ilike, or, inArray, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockTestPackages } from "@/lib/mock-data";
 
 export async function GET(request: NextRequest) {
@@ -26,6 +27,9 @@ export async function GET(request: NextRequest) {
   try {
     const search = request.nextUrl.searchParams.get("search") || "";
 
+    // Multi-tenant: hanya paket milik akun login (dan sub-akunnya)
+    const tenantId = await getEffectiveTenantId(user);
+
     const conditions = search
       ? or(ilike(testPackages.name, `%${search}%`), ilike(testPackages.code, `%${search}%`))
       : undefined;
@@ -33,7 +37,7 @@ export async function GET(request: NextRequest) {
     const packages = await db
       .select()
       .from(testPackages)
-      .where(conditions)
+      .where(conditions ? and(eq(testPackages.tenantId, tenantId), conditions) : eq(testPackages.tenantId, tenantId))
       .orderBy(sql`${testPackages.name}`);
 
     const packageIds = packages.map((p) => p.id);
@@ -122,6 +126,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Kode, nama, dan minimal satu pemeriksaan wajib diisi" }, { status: 400 });
     }
 
+    // Multi-tenant: paket baru dimiliki akun login
+    const tenantId = await getEffectiveTenantId(user);
+
+    // Cek duplikat kode di dalam tenant yang sama
+    const duplicate = await db
+      .select({ id: testPackages.id })
+      .from(testPackages)
+      .where(and(eq(testPackages.tenantId, tenantId), ilike(testPackages.code, String(code).trim())))
+      .limit(1);
+    if (duplicate.length > 0) {
+      return NextResponse.json(
+        { error: `Kode paket "${String(code).trim()}" sudah digunakan di akun Anda` },
+        { status: 409 }
+      );
+    }
+
     const [pkg] = await db
       .insert(testPackages)
       .values({
@@ -129,6 +149,7 @@ export async function POST(request: NextRequest) {
         name,
         description: description || null,
         price: price || "0",
+        tenantId,
       })
       .returning();
 

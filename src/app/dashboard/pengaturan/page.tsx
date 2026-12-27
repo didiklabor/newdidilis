@@ -10,6 +10,7 @@ interface AppSettings {
   sidebarColor: string | null;
   sidebarFontSize: number | null;
   sidebarFontWeight: string | null;
+  alamatSurat: string | null;
 }
 
 const WEIGHT_OPTIONS = [
@@ -43,6 +44,7 @@ export default function PengaturanPage() {
   const [sidebarColor, setSidebarColor] = useState("");
   const [sidebarFontSize, setSidebarFontSize] = useState("");
   const [sidebarFontWeight, setSidebarFontWeight] = useState("");
+  const [alamatSurat, setAlamatSurat] = useState("");
 
   useEffect(() => {
     const token = localStorage.getItem("lis_token");
@@ -75,6 +77,7 @@ export default function PengaturanPage() {
         setSidebarColor(s?.sidebarColor || "");
         setSidebarFontSize(s?.sidebarFontSize ? String(s.sidebarFontSize) : "");
         setSidebarFontWeight(s?.sidebarFontWeight || "");
+        setAlamatSurat(s?.alamatSurat || "");
       })
       .catch(() => setMsg({ type: "err", text: "Gagal memuat pengaturan" }))
       .finally(() => setLoading(false));
@@ -95,6 +98,7 @@ export default function PengaturanPage() {
           sidebarColor: sidebarColor || null,
           sidebarFontSize: sidebarFontSize === "" ? null : Number(sidebarFontSize),
           sidebarFontWeight: sidebarFontWeight || null,
+          alamatSurat: alamatSurat.trim() || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -191,6 +195,28 @@ export default function PengaturanPage() {
                 Nama ini otomatis dipakai pada QR &quot;Penanggung Jawab&quot; di hasil cetak/PDF Patologi Anatomik (PA).
               </p>
             </div>
+          </div>
+        </div>
+
+        {/* Alamat Surat */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-gray-700 mb-4">
+            📬 Alamat Surat Hasil Laboratorium
+          </h2>
+          <div className="max-w-xl">
+            <label className={labelCls}>Alamat Surat</label>
+            <textarea
+              rows={2}
+              maxLength={255}
+              value={alamatSurat}
+              onChange={(e) => setAlamatSurat(e.target.value)}
+              placeholder="cth: Jln.Raya Belitang-Rasuan No.1, Ogan Komering Ulu Timur"
+              className={inputCls}
+            />
+            <p className="text-[11px] text-gray-400 mt-1">
+              Ditampilkan pada kalimat "&lt;Alamat Surat&gt;, &lt;tanggal&gt;" di blok tanda tangan Petugas
+              Laboratorium pada setiap hasil cetak/PDF laboratorium (menggantikan nama pasien).
+            </p>
           </div>
         </div>
 

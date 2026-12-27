@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { testCatalog } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockTestCatalog } from "@/lib/mock-data";
 
 export async function GET(
@@ -25,10 +26,12 @@ export async function GET(
   }
 
   try {
+    // Multi-tenant: hanya test milik akun login yang dapat diakses
+    const tenantId = await getEffectiveTenantId(user);
     const [test] = await db
       .select()
       .from(testCatalog)
-      .where(eq(testCatalog.id, parseInt(id)))
+      .where(and(eq(testCatalog.id, parseInt(id)), eq(testCatalog.tenantId, tenantId)))
       .limit(1);
 
     if (!test) {
@@ -87,6 +90,9 @@ export async function PUT(
   try {
     const body = await request.json();
 
+    // Multi-tenant: hanya test milik akun login yang dapat diubah
+    const tenantId = await getEffectiveTenantId(user);
+
     // TAT in minutes — stored exactly as entered (no 60-minute minimum).
     // Legacy turnaroundHours payloads are converted to minutes for compatibility.
     const rawMinutes = body.turnaroundMinutes;
@@ -115,7 +121,7 @@ export async function PUT(
         turnaroundHours: tatMinutes !== null && tatMinutes % 60 === 0 ? tatMinutes / 60 : null,
         active: body.active !== false,
       })
-      .where(eq(testCatalog.id, testId))
+      .where(and(eq(testCatalog.id, testId), eq(testCatalog.tenantId, tenantId)))
       .returning();
 
     if (!test) {
@@ -154,7 +160,9 @@ export async function DELETE(
   }
 
   try {
-    await db.delete(testCatalog).where(eq(testCatalog.id, testId));
+    // Multi-tenant: hanya test milik akun login yang dapat dihapus
+    const tenantId = await getEffectiveTenantId(user);
+    await db.delete(testCatalog).where(and(eq(testCatalog.id, testId), eq(testCatalog.tenantId, tenantId)));
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Delete test error:", error);

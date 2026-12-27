@@ -43,6 +43,7 @@ export async function PUT(request: NextRequest) {
     sidebarColor,
     sidebarFontSize,
     sidebarFontWeight,
+    alamatSurat,
   } = body;
 
   const cleanStr = (v: unknown, max: number) => {
@@ -75,6 +76,7 @@ export async function PUT(request: NextRequest) {
       sidebarColor: sidebarColor !== undefined ? color : mockAppSettings.sidebarColor,
       sidebarFontSize: sidebarFontSize !== undefined ? fontSize : mockAppSettings.sidebarFontSize,
       sidebarFontWeight: sidebarFontWeight !== undefined ? weight : mockAppSettings.sidebarFontWeight,
+      alamatSurat: alamatSurat !== undefined ? cleanStr(alamatSurat, 255) : mockAppSettings.alamatSurat,
     });
     return NextResponse.json({ settings: mockAppSettings });
   }
@@ -87,6 +89,7 @@ export async function PUT(request: NextRequest) {
       sidebarColor: sidebarColor !== undefined ? color : undefined,
       sidebarFontSize: sidebarFontSize !== undefined ? fontSize : undefined,
       sidebarFontWeight: sidebarFontWeight !== undefined ? weight : undefined,
+      alamatSurat: alamatSurat !== undefined ? cleanStr(alamatSurat, 255) : undefined,
       updatedAt: new Date(),
     };
 
@@ -101,6 +104,7 @@ export async function PUT(request: NextRequest) {
       if (values.sidebarColor !== undefined) set.sidebarColor = values.sidebarColor;
       if (values.sidebarFontSize !== undefined) set.sidebarFontSize = values.sidebarFontSize;
       if (values.sidebarFontWeight !== undefined) set.sidebarFontWeight = values.sidebarFontWeight;
+      if (values.alamatSurat !== undefined) set.alamatSurat = values.alamatSurat;
       [settings] = await db
         .update(appSettings)
         .set(set)
@@ -116,6 +120,7 @@ export async function PUT(request: NextRequest) {
           sidebarColor: values.sidebarColor ?? null,
           sidebarFontSize: values.sidebarFontSize ?? null,
           sidebarFontWeight: values.sidebarFontWeight ?? null,
+          alamatSurat: values.alamatSurat ?? null,
         })
         .returning();
     }

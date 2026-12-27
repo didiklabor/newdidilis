@@ -49,18 +49,12 @@ export interface PaReportData {
   createdAt?: string;
 }
 
-/** Aset tanda tangan elektronik (QR) untuk blok bawah laporan */
+/** Aset tanda tangan elektronik (QR) untuk blok bawah laporan PA (1 QR: Dokter Pemeriksa) */
 export interface PaQrAssets {
-  /** Data URL QR penanggung jawab laboratorium */
+  /** Data URL QR dokter pemeriksa (penanggung jawab laboratorium PA) */
   doctorDataUrl: string;
-  /** Data URL QR ATLM / petugas laboratorium yang login */
-  atlmDataUrl: string;
-  /** Nama lengkap dan gelar penanggung jawab (tampil di bawah QR kiri) */
+  /** Nama lengkap dan gelar dokter pemeriksa (tampil di bawah QR) */
   doctorName: string;
-  /** Nama lengkap dan gelar ATLM/petugas (tampil di bawah QR kanan) */
-  atlmName: string;
-  /** Baris atas kolom kanan: <Nama Pasien>, <tanggal cetak> */
-  patientLine: string;
 }
 
 export interface PaReportOptions {
@@ -262,30 +256,25 @@ function qrSignatureHtml(qr: PaQrAssets | null | undefined): string {
     return `<div data-block style="${PB_AVOID} padding-top:30px; display:flex; justify-content:flex-end;">
       <div style="text-align:center; width:260px;">
         <div style="font-size:12px;">${format(new Date(), "dd MMMM yyyy", { locale: idLocale })}</div>
-        <div style="font-size:12px; margin-bottom:58px;">Penanggung Jawab,</div>
+        <div style="font-size:12px; margin-bottom:58px;">Dokter Pemeriksa,</div>
         <div style="border-top:1px solid #000; padding-top:4px; font-size:12px; font-weight:600;"></div>
       </div>
     </div>`;
   }
 
-  const qrImg = (dataUrl: string) =>
-    dataUrl
-      ? `<img src="${dataUrl}" alt="QR Tanda Tangan Elektronik" style="width:96px; height:96px; object-fit:contain; margin-top:10px;" />`
-      : `<div style="width:96px; height:96px; margin-top:10px;"></div>`;
+  // 1 QR saja, diposisikan di sebelah kanan (menggantikan posisi QR petugas laboratorium)
+  const qrImg = qr.doctorDataUrl
+    ? `<img src="${qr.doctorDataUrl}" alt="QR Dokter Pemeriksa" style="width:96px; height:96px; object-fit:contain;" />`
+    : `<div style="width:96px; height:96px;"></div>`;
 
   return `<div data-block style="${PB_AVOID} padding-top:26px;">
     <table style="width:100%; border-collapse:collapse;">
       <tbody><tr>
+        <td style="width:50%;"></td>
         <td style="width:50%; text-align:center; vertical-align:top; padding:0 8px;">
-          <div style="font-size:12px; font-weight:600;">Penanggung Jawab</div>
-          ${qrImg(qr.doctorDataUrl)}
-          <div style="font-size:12px; font-weight:600; margin-top:6px; line-height:1.4;">${esc(qr.doctorName || "-")}</div>
-        </td>
-        <td style="width:50%; text-align:center; vertical-align:top; padding:0 8px;">
-          <div style="font-size:12px;">${esc(qr.patientLine)}</div>
-          <div style="font-size:12px; font-weight:600;">Petugas Laboratorium</div>
-          ${qrImg(qr.atlmDataUrl)}
-          <div style="font-size:12px; font-weight:600; margin-top:6px; line-height:1.4;">${esc(qr.atlmName || "-")}</div>
+          <div style="font-size:12px; font-weight:600;">Dokter Pemeriksa</div>
+          <div style="padding:10px 0;">${qrImg}</div>
+          <div style="font-size:12px; font-weight:600; line-height:1.4;">${esc(qr.doctorName || "-")}</div>
         </td>
       </tr></tbody>
     </table>

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { testCategories } from "@/db/schema";
-import { asc, ilike, sql } from "drizzle-orm";
+import { asc, ilike, sql, and, eq } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockTestCategories } from "@/lib/mock-data";
 
 export async function GET() {
@@ -16,9 +17,12 @@ export async function GET() {
   }
 
   try {
+    // Multi-tenant: hanya kategori milik akun login (dan sub-akunnya)
+    const tenantId = await getEffectiveTenantId(user);
     const categories = await db
       .select()
       .from(testCategories)
+      .where(eq(testCategories.tenantId, tenantId))
       .orderBy(asc(testCategories.sortOrder));
 
     return NextResponse.json({ categories });
@@ -81,10 +85,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    // Multi-tenant: kategori baru dimiliki akun login
+    const tenantId = await getEffectiveTenantId(user);
+
     const duplicate = await db
       .select({ id: testCategories.id, name: testCategories.name })
       .from(testCategories)
-      .where(ilike(testCategories.name, name))
+      .where(and(eq(testCategories.tenantId, tenantId), ilike(testCategories.name, name)))
       .limit(1);
 
     if (duplicate.length > 0) {
@@ -98,7 +105,8 @@ export async function POST(request: NextRequest) {
       .select({
         maxOrder: sql<number>`COALESCE(MAX(${testCategories.sortOrder}), 0)`,
       })
-      .from(testCategories);
+      .from(testCategories)
+      .where(eq(testCategories.tenantId, tenantId));
 
     const [category] = await db
       .insert(testCategories)
@@ -106,6 +114,7 @@ export async function POST(request: NextRequest) {
         name,
         description,
         sortOrder: Number(maxRow?.maxOrder ?? 0) + 1,
+        tenantId,
       })
       .returning();
 

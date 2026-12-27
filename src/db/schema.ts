@@ -9,6 +9,7 @@ import {
   boolean,
   pgEnum,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // Enums
@@ -207,19 +208,25 @@ export const paPatients = pgTable(
 );
 
 // Test categories
-export const testCategories = pgTable("test_categories", {
+export const testCategories = pgTable(
+  "test_categories",
+  {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 255 }).notNull(),
   description: text("description"),
   sortOrder: integer("sort_order").default(0),
-});
+  // Multi-tenant: owner account (tenant root user id)
+  tenantId: integer("tenant_id"),
+},
+  (table) => [index("idx_test_categories_tenant_id").on(table.tenantId)]
+);
 
 // Test catalog (master list of available tests)
 export const testCatalog = pgTable(
   "test_catalog",
   {
   id: serial("id").primaryKey(),
-  code: varchar("code", { length: 50 }).notNull().unique(),
+  code: varchar("code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   categoryId: integer("category_id").references(() => testCategories.id),
   sampleType: sampleTypeEnum("sample_type").notNull().default("blood"),
@@ -232,9 +239,15 @@ export const testCatalog = pgTable(
   // Authoritative TAT in minutes (supports values below 60 minutes)
   turnaroundMinutes: integer("turnaround_minutes"),
   active: boolean("active").notNull().default(true),
+  // Multi-tenant: owner account (tenant root user id)
+  tenantId: integer("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 },
-  (table) => [index("idx_test_catalog_category_id").on(table.categoryId)]
+  (table) => [
+    index("idx_test_catalog_category_id").on(table.categoryId),
+    index("idx_test_catalog_tenant_id").on(table.tenantId),
+    uniqueIndex("idx_test_catalog_tenant_code").on(table.tenantId, table.code),
+  ]
 );
 
 // Lab orders
@@ -334,16 +347,25 @@ export const auditLog = pgTable(
 );
 
 // Test Packages (Paket Pemeriksaan)
-export const testPackages = pgTable("test_packages", {
+export const testPackages = pgTable(
+  "test_packages",
+  {
   id: serial("id").primaryKey(),
-  code: varchar("code", { length: 50 }).notNull().unique(),
+  code: varchar("code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   description: text("description"),
   price: numeric("price", { precision: 12, scale: 2 }).default("0"),
   active: boolean("active").notNull().default(true),
+  // Multi-tenant: owner account (tenant root user id)
+  tenantId: integer("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+},
+  (table) => [
+    index("idx_test_packages_tenant_id").on(table.tenantId),
+    uniqueIndex("idx_test_packages_tenant_code").on(table.tenantId, table.code),
+  ]
+);
 
 export const testPackageItems = pgTable(
   "test_package_items",
@@ -371,11 +393,16 @@ export const appSettings = pgTable("app_settings", {
   sidebarFontSize: integer("sidebar_font_size"),
   // Ketebalan font sidebar: normal | medium | semibold | bold
   sidebarFontWeight: varchar("sidebar_font_weight", { length: 20 }),
+  // Alamat surat — tampil pada baris "<alamat surat>, <tanggal>" di blok tanda tangan
+  // hasil cetak/PDF laboratorium (menggantikan nama pasien)
+  alamatSurat: varchar("alamat_surat", { length: 255 }),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// Letterhead settings (Kop Surat)
-export const letterheadSettings = pgTable("letterhead_settings", {
+// Letterhead settings (Kop Surat) — per tenant
+export const letterheadSettings = pgTable(
+  "letterhead_settings",
+  {
   id: serial("id").primaryKey(),
   pemda: varchar("pemda", { length: 255 }),
   hospitalName: varchar("hospital_name", { length: 255 }),
@@ -384,5 +411,9 @@ export const letterheadSettings = pgTable("letterhead_settings", {
   hospitalPhone: varchar("hospital_phone", { length: 100 }),
   logoLeft: text("logo_left"),
   logoRight: text("logo_right"),
+  // Multi-tenant: owner account (tenant root user id)
+  tenantId: integer("tenant_id"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+},
+  (table) => [index("idx_letterhead_settings_tenant_id").on(table.tenantId)]
+);

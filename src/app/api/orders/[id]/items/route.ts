@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, isDbAvailable } from "@/db";
 import { labOrders, orderItems, testCatalog } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { ensureAndComputeEgfr } from "@/lib/egfr-service";
 
 export async function POST(
@@ -40,10 +41,12 @@ export async function POST(
       );
     }
 
+    // Multi-tenant: hanya order milik akun login yang dapat ditambah itemnya
+    const tenantId = await getEffectiveTenantId(user);
     const [order] = await db
       .select()
       .from(labOrders)
-      .where(eq(labOrders.id, orderId))
+      .where(and(eq(labOrders.id, orderId), eq(labOrders.tenantId, tenantId)))
       .limit(1);
 
     if (!order) {
@@ -69,7 +72,19 @@ export async function POST(
     const tests = await db
       .select()
       .from(testCatalog)
-      .where(sql`${testCatalog.id} IN (${sql.join(newTestIds.map((id: number) => sql`${id}`), sql`, `)})`);
+      .where(
+        and(
+          eq(testCatalog.tenantId, tenantId),
+          sql`${testCatalog.id} IN (${sql.join(newTestIds.map((id: number) => sql`${id}`), sql`, `)})`
+        )
+      );
+
+    if (tests.length === 0) {
+      return NextResponse.json(
+        { error: "Pemeriksaan tidak ditemukan di katalog akun Anda" },
+        { status: 400 }
+      );
+    }
 
     tests.sort((a, b) => newTestIds.indexOf(a.id) - newTestIds.indexOf(b.id));
 
@@ -144,9 +159,21 @@ export async function DELETE(
   }
 
   try {
+    // Multi-tenant: hanya order milik akun login yang itemnya dapat dihapus
+    const tenantId = await getEffectiveTenantId(user);
+    const [order] = await db
+      .select({ id: labOrders.id })
+      .from(labOrders)
+      .where(and(eq(labOrders.id, orderId), eq(labOrders.tenantId, tenantId)))
+      .limit(1);
+
+    if (!order) {
+      return NextResponse.json({ error: "Order tidak ditemukan" }, { status: 404 });
+    }
+
     const [deleted] = await db
       .delete(orderItems)
-      .where(eq(orderItems.id, itemId))
+      .where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, order.id)))
       .returning();
 
     if (!deleted) {

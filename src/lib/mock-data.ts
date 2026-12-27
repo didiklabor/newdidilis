@@ -508,6 +508,7 @@ export interface MockAppSettings {
   sidebarColor: string | null;
   sidebarFontSize: number | null;
   sidebarFontWeight: string | null;
+  alamatSurat: string | null;
 }
 
 export const mockAppSettings: MockAppSettings = {
@@ -517,6 +518,7 @@ export const mockAppSettings: MockAppSettings = {
   sidebarColor: null,
   sidebarFontSize: null,
   sidebarFontWeight: null,
+  alamatSurat: null,
 };
 
 export const mockLetterhead: MockLetterhead = {

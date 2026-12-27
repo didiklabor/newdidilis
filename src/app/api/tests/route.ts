@@ -3,6 +3,7 @@ import { db, isDbAvailable } from "@/db";
 import { testCatalog, testCategories } from "@/db/schema";
 import { eq, ilike, or, sql, desc, asc, ne, and } from "drizzle-orm";
 import { getAuthUser } from "@/lib/auth";
+import { getEffectiveTenantId } from "@/lib/tenant";
 import { mockTestCatalog } from "@/lib/mock-data";
 import { EGFREPICode } from "@/lib/egfr";
 
@@ -34,6 +35,9 @@ export async function GET(request: NextRequest) {
     const search = request.nextUrl.searchParams.get("search") || "";
     const all = request.nextUrl.searchParams.get("all") === "true";
 
+    // Multi-tenant: hanya katalog tes milik akun login (dan sub-akunnya)
+    const tenantId = await getEffectiveTenantId(user);
+
     const conditions = search
       ? or(
           ilike(testCatalog.name, `%${search}%`),
@@ -43,7 +47,8 @@ export async function GET(request: NextRequest) {
 
     const whereClause = and(
       conditions,
-      ne(testCatalog.code, EGFREPICode)
+      ne(testCatalog.code, EGFREPICode),
+      eq(testCatalog.tenantId, tenantId)
     );
 
     const data = await db
@@ -105,6 +110,9 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
+    // Multi-tenant: katalog tes baru dimiliki akun login
+    const tenantId = await getEffectiveTenantId(user);
+
     // TAT in minutes — stored exactly as entered (no 60-minute minimum).
     // Accept legacy turnaroundHours payloads by converting them to minutes.
     const rawMinutes = body.turnaroundMinutes;
@@ -116,7 +124,7 @@ export async function POST(request: NextRequest) {
       tatMinutes = Math.round(Number(body.turnaroundHours) * 60);
     }
 
-    // Auto-generate code if not provided
+    // Auto-generate code if not provided (dicari per-tenant agar antar akun tidak bentrok)
     let testCode = body.code;
     if (!testCode || testCode.trim() === "") {
       const prefix = body.name
@@ -125,7 +133,12 @@ export async function POST(request: NextRequest) {
       const lastTest = await db
         .select({ code: testCatalog.code })
         .from(testCatalog)
-        .where(sql`${testCatalog.code} LIKE ${prefix + "%"}`)
+        .where(
+          and(
+            eq(testCatalog.tenantId, tenantId),
+            sql`${testCatalog.code} LIKE ${prefix + "%"}`
+          )
+        )
         .orderBy(sql`${testCatalog.code} DESC`)
         .limit(1);
 
@@ -137,6 +150,19 @@ export async function POST(request: NextRequest) {
         if (!isNaN(parsed)) nextNum = parsed + 1;
       }
       testCode = `${prefix}-${String(nextNum).padStart(3, "0")}`;
+    } else {
+      // Kode manual — cek duplikat di dalam tenant yang sama
+      const duplicate = await db
+        .select({ id: testCatalog.id })
+        .from(testCatalog)
+        .where(and(eq(testCatalog.tenantId, tenantId), ilike(testCatalog.code, String(testCode).trim())))
+        .limit(1);
+      if (duplicate.length > 0) {
+        return NextResponse.json(
+          { error: `Kode pemeriksaan "${String(testCode).trim()}" sudah digunakan di akun Anda` },
+          { status: 409 }
+        );
+      }
     }
 
     const [test] = await db
@@ -154,6 +180,7 @@ export async function POST(request: NextRequest) {
         turnaroundMinutes: tatMinutes,
         // Legacy column: only fill when minutes map cleanly to whole hours
         turnaroundHours: tatMinutes !== null && tatMinutes % 60 === 0 ? tatMinutes / 60 : null,
+        tenantId,
       })
       .returning();
     return NextResponse.json({ test }, { status: 201 });

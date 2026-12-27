@@ -74,7 +74,8 @@ export interface LabQrAssets {
   atlmDataUrl: string;
   doctorName: string;
   atlmName: string;
-  patientLine: string;
+  /** Baris atas kolom kanan: <Alamat Surat>, <tanggal cetak> */
+  letterLine: string;
 }
 
 function LabResultDocument({
@@ -294,33 +295,41 @@ function LabResultDocument({
         );
       })}
 
-      {/* TANDA TANGAN ELEKTRONIK (2 QR) */}
+      {/* TANDA TANGAN ELEKTRONIK (2 QR — sejajar rapi, QR di tengah antara label dan nama) */}
       <div className="print-signature" style={{ marginTop: "36px", pageBreakInside: "avoid" }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <tbody>
             <tr>
-              <td style={{ width: "50%", textAlign: "center", verticalAlign: "top", padding: "0 8px" }}>
-                <div style={{ fontSize: "12px", fontWeight: 600 }}>Penanggung Jawab</div>
-                {qrAssets?.doctorDataUrl ? (
-                  <img src={qrAssets.doctorDataUrl} alt="QR Penanggung Jawab" style={{ width: "96px", height: "96px", objectFit: "contain", marginTop: "10px" }} />
-                ) : (
-                  <div style={{ width: "96px", height: "96px", marginTop: "10px" }} />
-                )}
-                <div style={{ fontSize: "12px", fontWeight: 600, marginTop: "6px", lineHeight: 1.4 }}>
-                  {qrAssets?.doctorName || "-"}
-                </div>
+              <td style={{ width: "50%", textAlign: "center", verticalAlign: "bottom", padding: "0 8px 10px 8px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 600, lineHeight: 1.45 }}>Penanggung Jawab</div>
               </td>
-              <td style={{ width: "50%", textAlign: "center", verticalAlign: "top", padding: "0 8px" }}>
-                <div style={{ fontSize: "12px" }}>{qrAssets?.patientLine || "-"}</div>
-                <div style={{ fontSize: "12px", fontWeight: 600 }}>Petugas Laboratorium</div>
-                {qrAssets?.atlmDataUrl ? (
-                  <img src={qrAssets.atlmDataUrl} alt="QR Petugas Laboratorium" style={{ width: "96px", height: "96px", objectFit: "contain", marginTop: "10px" }} />
+              <td style={{ width: "50%", textAlign: "center", verticalAlign: "bottom", padding: "0 8px 10px 8px" }}>
+                <div style={{ fontSize: "12px", lineHeight: 1.45 }}>{qrAssets?.letterLine || "-"}</div>
+                <div style={{ fontSize: "12px", fontWeight: 600, lineHeight: 1.45 }}>Petugas Laboratorium</div>
+              </td>
+            </tr>
+            <tr>
+              <td style={{ textAlign: "center", verticalAlign: "top", padding: "0 8px" }}>
+                {qrAssets?.doctorDataUrl ? (
+                  <img src={qrAssets.doctorDataUrl} alt="QR Penanggung Jawab" style={{ width: "96px", height: "96px", objectFit: "contain" }} />
                 ) : (
-                  <div style={{ width: "96px", height: "96px", marginTop: "10px" }} />
+                  <div style={{ width: "96px", height: "96px" }} />
                 )}
-                <div style={{ fontSize: "12px", fontWeight: 600, marginTop: "6px", lineHeight: 1.4 }}>
-                  {qrAssets?.atlmName || "-"}
-                </div>
+              </td>
+              <td style={{ textAlign: "center", verticalAlign: "top", padding: "0 8px" }}>
+                {qrAssets?.atlmDataUrl ? (
+                  <img src={qrAssets.atlmDataUrl} alt="QR Petugas Laboratorium" style={{ width: "96px", height: "96px", objectFit: "contain" }} />
+                ) : (
+                  <div style={{ width: "96px", height: "96px" }} />
+                )}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ textAlign: "center", verticalAlign: "top", padding: "10px 8px 0 8px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 600, lineHeight: 1.4 }}>{qrAssets?.doctorName || "-"}</div>
+              </td>
+              <td style={{ textAlign: "center", verticalAlign: "top", padding: "10px 8px 0 8px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 600, lineHeight: 1.4 }}>{qrAssets?.atlmName || "-"}</div>
               </td>
             </tr>
           </tbody>
@@ -359,15 +368,19 @@ function PrintContent() {
   // QR tanda tangan elektronik (Penanggung Jawab + Petugas Laboratorium yang login)
   const [dokterPjKlinik, setDokterPjKlinik] = useState("");
   const [atlmFullName, setAtlmFullName] = useState("");
+  const [alamatSurat, setAlamatSurat] = useState("");
   const [qrAssets, setQrAssets] = useState<LabQrAssets | null>(null);
 
   useEffect(() => {
     apiGet<{ settings: LetterheadSettings | null }>("/api/settings/letterhead", 60_000)
       .then((lh) => setLetterhead(lh.settings))
       .catch(() => {});
-    // Nama dokter penanggung jawab laboratorium klinik (menu Pengaturan)
-    apiGet<{ settings: { dokterPjKlinik?: string | null } | null }>("/api/settings", 60_000)
-      .then((d) => setDokterPjKlinik(String(d?.settings?.dokterPjKlinik || "")))
+    // Nama dokter penanggung jawab laboratorium klinik + alamat surat (menu Pengaturan)
+    apiGet<{ settings: { dokterPjKlinik?: string | null; alamatSurat?: string | null } | null }>("/api/settings", 60_000)
+      .then((d) => {
+        setDokterPjKlinik(String(d?.settings?.dokterPjKlinik || ""));
+        setAlamatSurat(String(d?.settings?.alamatSurat || ""));
+      })
       .catch(() => {});
     // Nama lengkap dan gelar ATLM/petugas yang login
     fetch("/api/auth/me")
@@ -421,7 +434,8 @@ function PrintContent() {
       const hospitalName = (letterhead?.hospitalName || "").trim();
       const doctorName = (dokterPjKlinik || "").trim();
       const atlmName = (atlmFullName || "").trim();
-      const patientLine = `${(order.patientName || "-").trim()}, ${format(printedAt, "dd MMMM yyyy", { locale: idLocale })}`;
+      // Baris atas kolom kanan: "<Alamat Surat>, <tanggal>" (fallback: nama pasien bila alamat belum diisi)
+      const letterLine = `${(alamatSurat || order.patientName || "-").trim()}, ${format(printedAt, "dd MMMM yyyy", { locale: idLocale })}`;
 
       const doctorText = buildDoctorQrText({
         patientName: order.patientName || "-",
@@ -442,11 +456,11 @@ function PrintContent() {
         QRCode.toDataURL(doctorText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
         QRCode.toDataURL(atlmText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
       ]);
-      setQrAssets({ doctorDataUrl, atlmDataUrl, doctorName, atlmName, patientLine });
+      setQrAssets({ doctorDataUrl, atlmDataUrl, doctorName, atlmName, letterLine });
     } catch (err) {
       console.error("Gagal membuat QR:", err);
     }
-  }, [order, letterhead, dokterPjKlinik, atlmFullName]);
+  }, [order, letterhead, dokterPjKlinik, atlmFullName, alamatSurat]);
 
   // Buat QR otomatis setiap order hasil dimuat
   useEffect(() => {
