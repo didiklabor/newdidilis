@@ -65,6 +65,7 @@ export async function GET(request: NextRequest) {
         referenceText: testCatalog.referenceText,
         criticalMin: testCatalog.criticalMin,
         criticalMax: testCatalog.criticalMax,
+        criticalTatMinutes: testCatalog.criticalTatMinutes,
         price: testCatalog.price,
         turnaroundHours: testCatalog.turnaroundHours,
         turnaroundMinutes: testCatalog.turnaroundMinutes,
@@ -180,6 +181,13 @@ export async function POST(request: NextRequest) {
         referenceText: body.referenceText || null,
         criticalMin: body.criticalMin || null,
         criticalMax: body.criticalMax || null,
+        // TAT nilai kritis (menit) — diinput pada form Tambah Pemeriksaan Baru
+        criticalTatMinutes:
+          body.criticalTatMinutes !== null &&
+          body.criticalTatMinutes !== undefined &&
+          String(body.criticalTatMinutes).trim() !== ""
+            ? Math.max(1, Math.round(Number(body.criticalTatMinutes)))
+            : null,
         price: body.price || "0",
         turnaroundMinutes: tatMinutes,
         // Legacy column: only fill when minutes map cleanly to whole hours

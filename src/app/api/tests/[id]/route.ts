@@ -117,6 +117,13 @@ export async function PUT(
         referenceText: body.referenceText || null,
         criticalMin: body.criticalMin || null,
         criticalMax: body.criticalMax || null,
+        // TAT nilai kritis (menit) — diinput pada form Tambah/Edit Pemeriksaan
+        criticalTatMinutes:
+          body.criticalTatMinutes !== null &&
+          body.criticalTatMinutes !== undefined &&
+          String(body.criticalTatMinutes).trim() !== ""
+            ? Math.max(1, Math.round(Number(body.criticalTatMinutes)))
+            : null,
         price: body.price || "0",
         turnaroundMinutes: tatMinutes,
         // Legacy column: only fill when minutes map cleanly to whole hours

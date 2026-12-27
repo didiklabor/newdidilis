@@ -282,10 +282,11 @@ function qrSignatureHtml(qr: PaQrAssets | null | undefined): string {
 }
 
 function footerHtml(lh: PaLetterhead | null): string {
+  // Catatan: teks "Sistem Informasi Laboratorium Klinik (LIS)" dihapus dari footer
+  // cetak/PDF hasil PA sesuai instruksi.
   const parts = [
     `Dicetak pada: ${format(new Date(), "dd/MM/yyyy HH:mm:ss")}`,
     lh?.hospitalName?.trim() ? esc(lh.hospitalName.trim()) : "",
-    "Sistem Informasi Laboratorium Klinik (LIS)",
   ].filter(Boolean);
   return `<div data-block style="padding-top:20px;">
     <div style="border-top:1px solid #cbd5e1; padding-top:6px; font-size:9px; color:#64748b;">
@@ -312,7 +313,7 @@ export function buildPaReportBodyHtml(p: PaReportData, lh: PaLetterhead | null, 
   return parts.join("");
 }
 
-/** Dokumen lengkap untuk jendela cetak (A4, margin aman, auto-print) */
+/** Dokumen lengkap untuk jendela cetak (A4, auto-print, tanpa header/footer bawaan browser) */
 export function buildPaPrintHtml(p: PaReportData, lh: PaLetterhead | null, opts?: PaReportOptions): string {
   const body = buildPaReportBodyHtml(p, lh, opts);
   return `<!DOCTYPE html>
@@ -321,16 +322,26 @@ export function buildPaPrintHtml(p: PaReportData, lh: PaLetterhead | null, opts?
 <meta charset="utf-8" />
 <title>Hasil PA ${esc(p.noPa || p.name)}</title>
 <style>
-  @page { size: A4 portrait; margin: 14mm 12mm; }
+  /* @page margin 0 + padding kontainer: menghilangkan header (judul & tanggal)
+     dan footer (URL & nomor halaman) bawaan browser pada hasil cetak */
+  @page { size: A4 portrait; margin: 0; }
   html, body { margin: 0; padding: 0; background: #ffffff; }
   body { font-family: Arial, Helvetica, sans-serif; color: #000; }
+  .doc-page {
+    padding: 14mm 12mm;
+    box-sizing: border-box;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
   * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   [data-block] { page-break-inside: avoid; break-inside: avoid; }
   table { border-collapse: collapse; }
 </style>
 </head>
 <body>
+<div class="doc-page">
 ${body}
+</div>
 <script>
   window.onload = function () {
     setTimeout(function () { window.focus(); window.print(); }, 350);

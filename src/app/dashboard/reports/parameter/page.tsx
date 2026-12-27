@@ -22,6 +22,9 @@ interface ParameterRow {
   referenceText: string | null;
   flag: string | null;
   resultStatus: string;
+  // TAT Kritis (menit): bila parameter bernilai kritis — dari input hasil nilai
+  // kritis sampai user klik tombol cetak pada menu Cetak Hasil. Null = "-"
+  tatKritis: number | null;
 }
 
 interface TestCategory {
@@ -60,6 +63,19 @@ function getFlagDisplay(flag: string | null, result: string | null, refMin: numb
     }
   }
   return null;
+}
+
+/** Format durasi TAT Kritis (menit) → "2 hr 3 j 15 mnt" / "45 mnt" / "-" */
+function formatTatKritis(minutes: number | null | undefined): string {
+  if (minutes == null) return "-";
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  const parts: string[] = [];
+  if (d > 0) parts.push(`${d} hr`);
+  if (h > 0) parts.push(`${h} j`);
+  if (m > 0) parts.push(`${m} mnt`);
+  return parts.length > 0 ? parts.join(" ") : "<1 mnt";
 }
 
 export default function ParameterReportPage() {
@@ -115,7 +131,7 @@ export default function ParameterReportPage() {
   function exportExcel() {
     import("xlsx").then((XLSX) => {
       const wsData = [
-        ["No", "No. Lab", "No. RM", "Pasien", "Dokter", "Tanggal", "Kategori", "Parameter", "Kode", "Hasil", "Satuan", "Referensi Min", "Referensi Max", "Referensi Teks", "Flag", "Status"],
+        ["No", "No. Lab", "No. RM", "Pasien", "Dokter", "Tanggal", "Kategori", "Parameter", "Kode", "Hasil", "TAT Kritis", "Satuan", "Referensi Min", "Referensi Max", "Referensi Teks", "Flag", "Status"],
         ...data.map((d, i) => [
           i + 1,
           d.noLab || d.orderNo,
@@ -127,6 +143,7 @@ export default function ParameterReportPage() {
           d.testName,
           d.testCode,
           d.result || "-",
+          formatTatKritis(d.tatKritis),
           d.unit || "-",
           d.referenceMin ?? "-",
           d.referenceMax ?? "-",
@@ -136,7 +153,7 @@ export default function ParameterReportPage() {
         ]),
       ];
       const ws = XLSX.utils.aoa_to_sheet(wsData);
-      ws["!cols"] = [{ wch: 5 }, { wch: 16 }, { wch: 14 }, { wch: 25 }, { wch: 25 }, { wch: 12 }, { wch: 20 }, { wch: 25 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 8 }, { wch: 12 }];
+      ws["!cols"] = [{ wch: 5 }, { wch: 16 }, { wch: 14 }, { wch: 25 }, { wch: 25 }, { wch: 12 }, { wch: 20 }, { wch: 25 }, { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 8 }, { wch: 12 }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Laporan Parameter");
       XLSX.writeFile(wb, `Laporan_Parameter_${dateFrom}_sd_${dateTo}.xlsx`);
@@ -160,6 +177,7 @@ export default function ParameterReportPage() {
         <td>${d.categoryName || "-"}</td>
         <td>${d.testName}</td>
         <td style="font-weight:bold">${d.result || "-"}</td>
+        <td style="text-align:center">${formatTatKritis(d.tatKritis)}</td>
         <td>${d.unit || "-"}</td>
         <td>${d.referenceMin ?? "-"} - ${d.referenceMax ?? "-"}</td>
         <td style="color:${flagInfo?.color || '#111'};font-weight:bold">${flagInfo?.label || "-"}</td>
@@ -183,7 +201,7 @@ export default function ParameterReportPage() {
       <h2>Laporan Hasil Pemeriksaan per Parameter</h2>
       <div class="info">Periode: ${dateFrom} s/d ${dateTo} | Total: ${data.length} parameter | Dicetak: ${new Date().toLocaleString("id-ID")}</div>
       <table>
-        <thead><tr><th>No</th><th>No. Lab</th><th>No. RM</th><th>Pasien</th><th>Kategori</th><th>Parameter</th><th>Hasil</th><th>Satuan</th><th>Referensi</th><th>Flag</th><th>Status</th></tr></thead>
+        <thead><tr><th>No</th><th>No. Lab</th><th>No. RM</th><th>Pasien</th><th>Kategori</th><th>Parameter</th><th>Hasil</th><th>TAT Kritis</th><th>Satuan</th><th>Referensi</th><th>Flag</th><th>Status</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       </body></html>`);
@@ -333,6 +351,7 @@ export default function ParameterReportPage() {
                   <th className="text-left py-3 px-3">Kategori</th>
                   <th className="text-left py-3 px-3">Parameter</th>
                   <th className="text-center py-3 px-3">Hasil</th>
+                  <th className="text-center py-3 px-3">TAT Kritis</th>
                   <th className="text-center py-3 px-3">Satuan</th>
                   <th className="text-center py-3 px-3">Referensi</th>
                   <th className="text-center py-3 px-3">Flag</th>
@@ -364,6 +383,11 @@ export default function ParameterReportPage() {
                         <span className={`font-bold text-sm ${flagInfo?.color || "text-gray-900"}`}>
                           {d.result || "-"}
                         </span>
+                      </td>
+                      {/* TAT Kritis: lamanya waktu dari input hasil nilai kritis sampai klik cetak;
+                          "-" bila tidak ada nilai kritis pada parameter */}
+                      <td className={`py-2.5 px-3 text-center text-xs whitespace-nowrap ${d.tatKritis != null ? "font-medium text-red-700" : "text-gray-400"}`}>
+                        {formatTatKritis(d.tatKritis)}
                       </td>
                       <td className="py-2.5 px-3 text-center text-xs text-gray-600">{d.unit || "-"}</td>
                       <td className="py-2.5 px-3 text-center text-[10px] text-gray-500">

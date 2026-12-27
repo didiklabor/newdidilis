@@ -111,6 +111,8 @@ export async function GET(request: NextRequest) {
           totalPrice: labOrders.totalPrice,
           createdAt: labOrders.createdAt,
           resultDate: labOrders.resultDate,
+          // Waktu cetak pertama (menu Cetak Hasil) — batas akhir perhitungan TAT
+          printedAt: labOrders.printedAt,
         })
         .from(labOrders)
         .innerJoin(patients, eq(labOrders.patientId, patients.id))
@@ -152,15 +154,18 @@ export async function GET(request: NextRequest) {
         .limit(5),
     ]);
 
-    // Fetch order items (tests) for each order
+    // Fetch order items (tests) for each order + waktu input hasil terakhir per order
     const orderIds = data.map((d) => d.id);
     let orderItemsMap: Record<number, { testName: string; testCode: string }[]> = {};
+    const lastEnteredAtMap: Record<number, Date | null> = {};
     if (orderIds.length > 0) {
       const allItems = await db
         .select({
           orderId: orderItems.orderId,
           testName: testCatalog.name,
           testCode: testCatalog.code,
+          // Waktu input hasil — batas awal perhitungan TAT
+          enteredAt: orderItems.enteredAt,
         })
         .from(orderItems)
         .innerJoin(testCatalog, eq(orderItems.testId, testCatalog.id))
@@ -169,6 +174,12 @@ export async function GET(request: NextRequest) {
       for (const item of allItems) {
         if (!orderItemsMap[item.orderId]) orderItemsMap[item.orderId] = [];
         orderItemsMap[item.orderId].push({ testName: item.testName, testCode: item.testCode });
+
+        // TAT dihitung dari input hasil TERAKHIR (hasil selesai diinput)
+        if (item.enteredAt) {
+          const cur = lastEnteredAtMap[item.orderId];
+          if (!cur || item.enteredAt > cur) lastEnteredAtMap[item.orderId] = item.enteredAt;
+        }
       }
     }
 
@@ -183,13 +194,25 @@ export async function GET(request: NextRequest) {
         pendingOrders: (statusMap["registered"] || 0) + (statusMap["in_progress"] || 0) + (statusMap["sample_collected"] || 0),
       },
       topTests,
-      data: data.map((d) => ({
-        ...d,
-        paymentStatus: d.paymentStatus || "UMUM",
-        tests: orderItemsMap[d.id] || [],
-        createdAt: d.createdAt?.toISOString(),
-        resultDate: d.resultDate?.toISOString(),
-      })),
+      data: data.map((d) => {
+        // TAT (menit): dari user input hasil sampai user klik tombol cetak pada menu Cetak Hasil
+        const entered = lastEnteredAtMap[d.id] || null;
+        const printed = d.printedAt ? new Date(d.printedAt) : null;
+        let tatMinutes: number | null = null;
+        if (entered && printed) {
+          const diffMs = printed.getTime() - entered.getTime();
+          if (diffMs >= 0) tatMinutes = Math.round(diffMs / 60000);
+        }
+        return {
+          ...d,
+          paymentStatus: d.paymentStatus || "UMUM",
+          tests: orderItemsMap[d.id] || [],
+          createdAt: d.createdAt?.toISOString(),
+          resultDate: d.resultDate?.toISOString(),
+          printedAt: d.printedAt?.toISOString() ?? null,
+          tatMinutes,
+        };
+      }),
     });
   } catch (error) {
     console.error("Reports error:", error);

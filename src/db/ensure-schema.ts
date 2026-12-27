@@ -8,6 +8,8 @@
  *
  * Mencakup:
  *  - test_catalog.critical_min / critical_max      (Nilai Kritis Katalog Tes)
+ *  - test_catalog.critical_tat_minutes             (TAT nilai kritis, menit)
+ *  - lab_orders.printed_at                         (waktu cetak pertama — dasar TAT)
  *  - letterhead_settings.alamat_surat              (Alamat Surat menu Kop Surat)
  *  - tabel critical_value_reports                  (Laporan Nilai Kritis)
  */
@@ -33,6 +35,11 @@ async function runEnsure(db: AppDatabase): Promise<boolean> {
   // 1. Nilai kritis pada katalog tes
   await db.execute(sql`ALTER TABLE test_catalog ADD COLUMN IF NOT EXISTS critical_min numeric`);
   await db.execute(sql`ALTER TABLE test_catalog ADD COLUMN IF NOT EXISTS critical_max numeric`);
+  // 1b. TAT nilai kritis (menit) pada katalog tes
+  await db.execute(sql`ALTER TABLE test_catalog ADD COLUMN IF NOT EXISTS critical_tat_minutes integer`);
+
+  // 1c. Waktu cetak pertama pada order (dasar perhitungan TAT laporan)
+  await db.execute(sql`ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS printed_at timestamp`);
 
   // 2. Alamat Surat pada kop surat (per tenant, menu Kop Surat)
   await db.execute(sql`ALTER TABLE letterhead_settings ADD COLUMN IF NOT EXISTS alamat_surat varchar(255)`);

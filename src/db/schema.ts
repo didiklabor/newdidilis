@@ -238,6 +238,8 @@ export const testCatalog = pgTable(
   // dan wajib dilaporkan pada "Laporan Nilai Kritis"
   criticalMin: numeric("critical_min"),
   criticalMax: numeric("critical_max"),
+  // Target TAT nilai kritis (menit) — diinput pada form Tambah Pemeriksaan Baru
+  criticalTatMinutes: integer("critical_tat_minutes"),
   price: numeric("price", { precision: 12, scale: 2 }).default("0"),
   turnaroundHours: integer("turnaround_hours").default(24),
   // Authoritative TAT in minutes (supports values below 60 minutes)
@@ -280,6 +282,9 @@ export const labOrders = pgTable(
   validatedAt: timestamp("validated_at"),
   validatedBy: integer("validated_by").references(() => users.id),
   createdBy: integer("created_by").references(() => users.id),
+  // Dicatat otomatis saat tombol Cetak/Simpan PDF pertama kali diklik pada menu Cetak Hasil
+  // (dasar perhitungan TAT: dari input hasil sampai klik cetak)
+  printedAt: timestamp("printed_at"),
   // Multi-tenant: owner account (tenant root user id)
   tenantId: integer("tenant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),

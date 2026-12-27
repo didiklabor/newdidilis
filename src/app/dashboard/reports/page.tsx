@@ -18,6 +18,8 @@ interface ReportData {
   tests: { testName: string; testCode: string }[];
   createdAt: string;
   resultDate: string | null;
+  // TAT (menit): dari user input hasil sampai user klik tombol cetak pada menu Cetak Hasil
+  tatMinutes: number | null;
 }
 
 interface Summary {
@@ -61,6 +63,19 @@ const statusColors: Record<string, string> = {
   validated: "bg-emerald-100 text-emerald-700",
   reported: "bg-purple-100 text-purple-700",
 };
+
+/** Format durasi TAT (menit) → "2 hr 3 j 15 mnt" / "45 mnt" / "-" */
+function formatTat(minutes: number | null): string {
+  if (minutes == null) return "-";
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  const parts: string[] = [];
+  if (d > 0) parts.push(`${d} hr`);
+  if (h > 0) parts.push(`${h} j`);
+  if (m > 0) parts.push(`${m} mnt`);
+  return parts.length > 0 ? parts.join(" ") : "<1 mnt";
+}
 
 export default function ReportsPage() {
   const [data, setData] = useState<ReportData[]>([]);
@@ -121,7 +136,7 @@ export default function ReportsPage() {
   function exportExcel() {
     import("xlsx").then((XLSX) => {
       const wsData = [
-        ["No. Lab", "No. Permintaan", "No. RM", "Pasien", "Dokter", "Pemeriksaan", "Status Pembayaran", "Status", "Prioritas", "Total", "Tgl Order", "Tgl Hasil"],
+        ["No. Lab", "No. Permintaan", "No. RM", "Pasien", "Dokter", "Pemeriksaan", "Status Pembayaran", "Status", "TAT", "Prioritas", "Total", "Tgl Order", "Tgl Hasil"],
         ...data.map((d) => [
           d.noLab || d.orderNo,
           d.noPermintaan || "-",
@@ -131,6 +146,7 @@ export default function ReportsPage() {
           (d.tests || []).map((t) => t.testName).join(", ") || "-",
           d.paymentStatus || "UMUM",
           statusLabels[d.status] || d.status,
+          formatTat(d.tatMinutes),
           d.priority === "cito" ? "CITO" : d.priority === "urgent" ? "Urgent" : "Normal",
           parseFloat(d.totalPrice).toLocaleString("id-ID"),
           d.createdAt ? new Date(d.createdAt).toLocaleDateString("id-ID") : "-",
@@ -138,7 +154,7 @@ export default function ReportsPage() {
         ]),
       ];
       const ws = XLSX.utils.aoa_to_sheet(wsData);
-      ws["!cols"] = [{ wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 25 }, { wch: 30 }, { wch: 40 }, { wch: 16 }, { wch: 14 }, { wch: 10 }, { wch: 15 }, { wch: 14 }, { wch: 14 }];
+      ws["!cols"] = [{ wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 25 }, { wch: 30 }, { wch: 40 }, { wch: 16 }, { wch: 14 }, { wch: 16 }, { wch: 10 }, { wch: 15 }, { wch: 14 }, { wch: 14 }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Laporan");
       XLSX.writeFile(wb, `Laporan_Order_${dateFrom}_sd_${dateTo}.xlsx`);
@@ -161,6 +177,7 @@ export default function ReportsPage() {
         <td>${(d.tests || []).map((t) => t.testName).join(", ") || "-"}</td>
         <td>${d.paymentStatus || "UMUM"}</td>
         <td>${statusLabels[d.status] || d.status}</td>
+        <td style="text-align:center">${formatTat(d.tatMinutes)}</td>
         <td style="text-align:right">Rp ${parseFloat(d.totalPrice).toLocaleString("id-ID")}</td>
         <td>${d.createdAt ? new Date(d.createdAt).toLocaleDateString("id-ID") : "-"}</td>
       </tr>`
@@ -191,7 +208,7 @@ export default function ReportsPage() {
         <div class="summary-box"><div class="label">Total Pendapatan</div><div class="value">Rp ${summary.totalRevenue.toLocaleString("id-ID")}</div></div>
       </div>
       <table>
-        <thead><tr><th>No</th><th>No. Lab</th><th>No. RM</th><th>Pasien</th><th>Dokter</th><th>Pemeriksaan</th><th>Pembayaran</th><th>Status</th><th>Total</th><th>Tanggal</th></tr></thead>
+        <thead><tr><th>No</th><th>No. Lab</th><th>No. RM</th><th>Pasien</th><th>Dokter</th><th>Pemeriksaan</th><th>Pembayaran</th><th>Status</th><th>TAT</th><th>Total</th><th>Tanggal</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       </body></html>`);
@@ -361,6 +378,7 @@ export default function ReportsPage() {
                   <th className="text-left py-3 px-4">Pemeriksaan</th>
                   <th className="text-center py-3 px-4">Pembayaran</th>
                   <th className="text-center py-3 px-4">Status</th>
+                  <th className="text-center py-3 px-4">TAT</th>
                   <th className="text-right py-3 px-4">Total</th>
                   <th className="text-left py-3 px-4">Tgl Order</th>
                 </tr>
@@ -402,6 +420,10 @@ export default function ReportsPage() {
                       <span className={`inline-flex px-2 py-1 rounded-full text-[10px] font-semibold ${statusColors[d.status] || "bg-gray-100 text-gray-700"}`}>
                         {statusLabels[d.status] || d.status}
                       </span>
+                    </td>
+                    {/* TAT: dari user input hasil sampai user klik tombol cetak pada menu Cetak Hasil */}
+                    <td className="py-3 px-4 text-center text-xs text-gray-700 font-medium whitespace-nowrap">
+                      {formatTat(d.tatMinutes)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs">Rp {parseFloat(d.totalPrice).toLocaleString("id-ID")}</td>
                     <td className="py-3 px-4 text-xs text-gray-500">{d.createdAt ? new Date(d.createdAt).toLocaleDateString("id-ID") : "-"}</td>

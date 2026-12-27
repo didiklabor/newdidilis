@@ -113,6 +113,12 @@ export async function GET(request: NextRequest) {
         referenceText: orderItems.referenceText,
         flag: orderItems.flag,
         resultStatus: orderItems.resultStatus,
+        // Batas nilai kritis Katalog Tes + waktu input hasil + waktu cetak pertama
+        // (untuk perhitungan kolom "TAT Kritis")
+        criticalMin: testCatalog.criticalMin,
+        criticalMax: testCatalog.criticalMax,
+        enteredAt: orderItems.enteredAt,
+        printedAt: labOrders.printedAt,
       })
       .from(orderItems)
       .innerJoin(labOrders, eq(orderItems.orderId, labOrders.id))
@@ -123,7 +129,36 @@ export async function GET(request: NextRequest) {
       .where(whereClause)
       .orderBy(desc(labOrders.createdAt), desc(testCatalog.name));
 
-    return NextResponse.json({ data, total: data.length });
+    // TAT Kritis (menit): untuk parameter yang bernilai kritis — dari input hasil
+    // nilai kritis sampai user klik tombol cetak pada menu Cetak Hasil.
+    // Bila tidak ada nilai kritis pada parameter → null (ditampilkan "-").
+    const rows = data.map((row) => {
+      const n = parseFloat(String(row.resultNumeric ?? row.result ?? ""));
+      let isCritical = false;
+      if (Number.isFinite(n)) {
+        const min = row.criticalMin != null ? String(row.criticalMin).trim() : "";
+        const max = row.criticalMax != null ? String(row.criticalMax).trim() : "";
+        if (min && n < parseFloat(min)) isCritical = true;
+        if (max && n > parseFloat(max)) isCritical = true;
+      }
+
+      let tatKritis: number | null = null;
+      if (isCritical && row.enteredAt && row.printedAt) {
+        const diffMs = new Date(row.printedAt).getTime() - new Date(row.enteredAt).getTime();
+        if (diffMs >= 0) tatKritis = Math.round(diffMs / 60000);
+      }
+
+      return {
+        ...row,
+        criticalMin: row.criticalMin != null ? String(row.criticalMin) : null,
+        criticalMax: row.criticalMax != null ? String(row.criticalMax) : null,
+        enteredAt: row.enteredAt?.toISOString() ?? null,
+        printedAt: row.printedAt?.toISOString() ?? null,
+        tatKritis,
+      };
+    });
+
+    return NextResponse.json({ data: rows, total: rows.length });
   } catch (error) {
     console.error("Parameter reports error:", error);
     return NextResponse.json({ error: "Gagal mengambil data laporan parameter" }, { status: 500 });

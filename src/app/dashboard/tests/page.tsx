@@ -16,6 +16,7 @@ interface Test {
   referenceText: string | null;
   criticalMin: string | null;
   criticalMax: string | null;
+  criticalTatMinutes: number | null;
   price: string | null;
   turnaroundHours: number | null;
   turnaroundMinutes: number | null;
@@ -91,6 +92,7 @@ export default function TestsPage() {
     referenceText: "",
     criticalMin: "",
     criticalMax: "",
+    criticalTatMinutes: "",
     price: "",
     turnaroundMinutes: "",
   });
@@ -255,6 +257,7 @@ export default function TestsPage() {
       referenceText: "",
       criticalMin: "",
       criticalMax: "",
+      criticalTatMinutes: "",
       price: "",
       turnaroundMinutes: "",
     });
@@ -281,6 +284,7 @@ export default function TestsPage() {
       referenceText: t.referenceText || "",
       criticalMin: t.criticalMin || "",
       criticalMax: t.criticalMax || "",
+      criticalTatMinutes: t.criticalTatMinutes != null ? t.criticalTatMinutes.toString() : "",
       price: t.price || "",
       turnaroundMinutes: tatMinutes != null ? tatMinutes.toString() : "",
     });
@@ -311,6 +315,7 @@ export default function TestsPage() {
         referenceText: form.referenceText || null,
         criticalMin: form.criticalMin || null,
         criticalMax: form.criticalMax || null,
+        criticalTatMinutes: form.criticalTatMinutes ? parseInt(form.criticalTatMinutes) : null,
         price: form.price || "0",
         turnaroundMinutes: form.turnaroundMinutes ? parseInt(form.turnaroundMinutes) : null,
       };
@@ -750,6 +755,24 @@ export default function TestsPage() {
                   />
                   <p className="text-[10px] text-gray-400 mt-1">Hasil di atas nilai ini = nilai kritis tinggi</p>
                 </div>
+              </div>
+
+              {/* TAT nilai kritis (menit) — target waktu penanganan hasil bernilai kritis */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-red-700 mb-1">TAT nilai kritis (menit)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={form.criticalTatMinutes}
+                    onChange={(e) => setForm({ ...form, criticalTatMinutes: e.target.value })}
+                    placeholder="e.g., 60"
+                    className="w-full px-3 py-2 border border-red-200 rounded-lg text-sm focus:ring-2 focus:ring-red-500 outline-none"
+                  />
+                  <p className="text-[10px] text-gray-400 mt-1">Target waktu TAT sejak hasil bernilai kritis diinput (satuan menit)</p>
+                </div>
+                <div />
               </div>
 
               <div>

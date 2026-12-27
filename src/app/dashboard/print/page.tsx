@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
-import { apiGet } from "@/lib/api-client";
+import { apiGet, buildHeaders } from "@/lib/api-client";
 import { buildAtlmQrText, buildDoctorQrText } from "@/lib/pa-report";
 import OrderFilterBar from "@/components/OrderFilterBar";
 
@@ -68,6 +68,36 @@ interface OrderItem {
   referenceMax: string | null;
   referenceText: string | null;
   flag: string | null;
+  // Batas nilai kritis dari Katalog Tes — marker "↑↑ krit" pada kolom Keterangan
+  criticalMin?: string | null;
+  criticalMax?: string | null;
+}
+
+/** Baris Laporan Nilai Kritis yang telah diisi lengkap oleh user pada menu Input */
+interface CriticalReportRow {
+  id: number;
+  parameter: string;
+  nilai: string;
+  satuan: string | null;
+  jenis: string | null; // "tinggi" | "rendah"
+  pelapor: string;
+  penerima: string;
+  jamLapor: string;
+}
+
+/** Deteksi nilai kritis: hasil di luar batas Nilai Kritis (Katalog Tes) */
+function criticalOfResult(
+  result: string | null,
+  criticalMin: string | null | undefined,
+  criticalMax: string | null | undefined
+): "tinggi" | "rendah" | null {
+  const n = parseFloat(String(result ?? ""));
+  if (!Number.isFinite(n)) return null;
+  const min = criticalMin != null ? String(criticalMin).trim() : "";
+  const max = criticalMax != null ? String(criticalMax).trim() : "";
+  if (min && n < parseFloat(min)) return "rendah";
+  if (max && n > parseFloat(max)) return "tinggi";
+  return null;
 }
 
 export interface LabQrAssets {
@@ -84,11 +114,13 @@ function LabResultDocument({
   items,
   letterhead,
   qrAssets,
+  criticalReports = [],
 }: {
   order: OrderDetail;
   items: OrderItem[];
   letterhead: LetterheadSettings | null;
   qrAssets: LabQrAssets | null;
+  criticalReports?: CriticalReportRow[];
 }) {
   // Group items by category (preserve selection order, put routine blood at top)
   const groupedItems: Record<string, OrderItem[]> = {};
@@ -282,11 +314,25 @@ function LabResultDocument({
                         padding: "7px 10px",
                         borderBottom: "1px solid #e2e8f0",
                         fontWeight: "bold",
-                        color: item.flag === "H" ? "#dc2626" : item.flag === "L" ? "#2563eb" : "#000000",
+                        color:
+                          criticalOfResult(item.result, item.criticalMin, item.criticalMax) || item.flag === "H"
+                            ? "#dc2626"
+                            : item.flag === "L"
+                            ? "#2563eb"
+                            : "#000000",
                         fontSize: "13px",
                       }}
                     >
-                      {item.flag === "H" ? "↑ High" : item.flag === "L" ? "↓ Low" : "Normal"}
+                      {/* Marker nilai kritis "↑↑ krit" / "↓↓ krit" (merah) — tetap tampil saat dicetak & PDF */}
+                      {criticalOfResult(item.result, item.criticalMin, item.criticalMax) === "tinggi"
+                        ? "↑↑ krit"
+                        : criticalOfResult(item.result, item.criticalMin, item.criticalMax) === "rendah"
+                        ? "↓↓ krit"
+                        : item.flag === "H"
+                        ? "↑ High"
+                        : item.flag === "L"
+                        ? "↓ Low"
+                        : "Normal"}
                     </td>
                   </tr>
                 ))}
@@ -337,6 +383,67 @@ function LabResultDocument({
         </table>
       </div>
 
+      {/* LAPORAN NILAI KRITIS — tampil otomatis di atas blok "Keterangan Flag" bila
+          terdapat hasil bernilai kritis. Semua kolom yang telah diisi lengkap oleh user
+          (Parameter, Nilai, Pelapor, Penerima) beserta Jam Lapor otomatis sistem. */}
+      {criticalReports.length > 0 && (
+        <div className="print-section" style={{ marginTop: "26px", pageBreakInside: "avoid" }}>
+          <div
+            style={{
+              fontSize: "12px",
+              fontWeight: "bold",
+              background: "#fee2e2",
+              padding: "6px 10px",
+              borderLeft: "3px solid #dc2626",
+              marginBottom: "5px",
+              textTransform: "uppercase",
+            }}
+          >
+            Laporan Nilai Kritis
+          </div>
+          <table
+            style={{
+              width: "100%",
+              fontSize: "11px",
+              borderCollapse: "collapse",
+              border: "1px solid #fca5a5",
+            }}
+          >
+            <thead>
+              <tr style={{ background: "#fef2f2" }}>
+                <th style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fca5a5", width: "5%" }}>No</th>
+                <th style={{ textAlign: "left", padding: "6px 8px", borderBottom: "1px solid #fca5a5", width: "22%" }}>Parameter</th>
+                <th style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fca5a5", width: "12%" }}>Nilai Kritis</th>
+                <th style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fca5a5", width: "12%" }}>Keterangan</th>
+                <th style={{ textAlign: "left", padding: "6px 8px", borderBottom: "1px solid #fca5a5", width: "17%" }}>Pelapor</th>
+                <th style={{ textAlign: "left", padding: "6px 8px", borderBottom: "1px solid #fca5a5", width: "17%" }}>Penerima</th>
+                <th style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fca5a5", width: "15%" }}>Jam Lapor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {criticalReports.map((r, i) => (
+                <tr key={r.id} style={{ background: i % 2 === 0 ? "#ffffff" : "#fef2f2" }}>
+                  <td style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fde68a" }}>{i + 1}</td>
+                  <td style={{ padding: "6px 8px", borderBottom: "1px solid #fde68a", fontWeight: "bold" }}>{r.parameter}</td>
+                  <td style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fde68a", fontWeight: "bold", color: "#dc2626" }}>
+                    {r.nilai}
+                    {r.satuan ? ` ${r.satuan}` : ""}
+                  </td>
+                  <td style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fde68a", fontWeight: "bold", color: "#dc2626" }}>
+                    {r.jenis === "rendah" ? "↓↓ krit (rendah)" : "↑↑ krit (tinggi)"}
+                  </td>
+                  <td style={{ padding: "6px 8px", borderBottom: "1px solid #fde68a" }}>{r.pelapor}</td>
+                  <td style={{ padding: "6px 8px", borderBottom: "1px solid #fde68a" }}>{r.penerima}</td>
+                  <td style={{ textAlign: "center", padding: "6px 8px", borderBottom: "1px solid #fde68a" }}>
+                    {r.jamLapor ? format(new Date(r.jamLapor), "dd/MM/yyyy HH:mm:ss", { locale: idLocale }) : "-"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* FOOTER KETERANGAN & CATATAN */}
       <div style={{ marginTop: "30px", paddingTop: "12px", borderTop: "1px solid #e2e8f0", fontSize: "10px", color: "#64748b" }}>
         <div><strong>Keterangan Flag:</strong> ↑ High = Nilai di atas batas normal &nbsp;&nbsp;|&nbsp;&nbsp; ↓ Low = Nilai di bawah batas normal</div>
@@ -371,6 +478,10 @@ function PrintContent() {
   const [atlmFullName, setAtlmFullName] = useState("");
   const [alamatSurat, setAlamatSurat] = useState("");
   const [qrAssets, setQrAssets] = useState<LabQrAssets | null>(null);
+
+  // Laporan Nilai Kritis yang telah diisi lengkap oleh user pada menu Input —
+  // tampil pada print out / PDF hasil laboratorium di atas blok "Keterangan Flag"
+  const [criticalReports, setCriticalReports] = useState<CriticalReportRow[]>([]);
 
   useEffect(() => {
     apiGet<{ settings: LetterheadSettings | null }>("/api/settings/letterhead", 60_000)
@@ -418,6 +529,15 @@ function PrintContent() {
     setOrder(data.order);
     setItems(data.items.filter((i: OrderItem) => i.result));
     setLoadingOrder(false);
+
+    // Muat Laporan Nilai Kritis order ini (bila ada hasil bernilai kritis)
+    apiGet<{ reports: CriticalReportRow[] }>(
+      `/api/critical-reports?orderId=${orderId}`,
+      10_000,
+      { bypassCache: true }
+    )
+      .then((d) => setCriticalReports(d.reports || []))
+      .catch(() => setCriticalReports([]));
   }, []);
 
   useEffect(() => {
@@ -470,9 +590,26 @@ function PrintContent() {
     regenerateQr();
   }, [regenerateQr]);
 
+  // Hasil hanya boleh dicetak setelah status order pada menu Order Pemeriksaan
+  // berstatus "Dilaporkan" (reported)
+  const canPrint = order?.status === "reported";
+
   const handlePrint = async () => {
+    if (order && order.status !== "reported") {
+      alert(
+        'Hasil belum dapat dicetak. Ubah status order pada menu "Order Pemeriksaan" menjadi "Dilaporkan" terlebih dahulu.'
+      );
+      return;
+    }
     // Perbarui QR (waktu cetak & data terbaru) lalu cetak
     await regenerateQr();
+    // Catat waktu cetak pertama (dasar perhitungan TAT pada menu Laporan & Laporan Parameter)
+    if (selectedOrderId) {
+      fetch(`/api/orders/${selectedOrderId}/print-log`, {
+        method: "POST",
+        headers: buildHeaders(),
+      }).catch(() => {});
+    }
     setTimeout(() => window.print(), 450);
   };
 
@@ -491,13 +628,33 @@ function PrintContent() {
             <div className="flex gap-3">
               <button
                 onClick={handlePrint}
-                className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-medium shadow-sm transition-colors"
+                disabled={!canPrint}
+                title={
+                  canPrint
+                    ? "Cetak hasil laboratorium"
+                    : 'Hasil dapat dicetak setelah status order "Dilaporkan" pada menu Order Pemeriksaan'
+                }
+                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium shadow-sm transition-colors ${
+                  canPrint
+                    ? "bg-blue-600 hover:bg-blue-700 text-white"
+                    : "bg-gray-300 text-gray-500 cursor-not-allowed"
+                }`}
               >
                 🖨️ Cetak Hasil
               </button>
               <button
                 onClick={handlePrint}
-                className="inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 rounded-lg text-sm font-medium shadow-sm transition-colors"
+                disabled={!canPrint}
+                title={
+                  canPrint
+                    ? "Simpan hasil laboratorium sebagai PDF"
+                    : 'Hasil dapat disimpan PDF setelah status order "Dilaporkan" pada menu Order Pemeriksaan'
+                }
+                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium shadow-sm transition-colors ${
+                  canPrint
+                    ? "bg-red-600 hover:bg-red-700 text-white"
+                    : "bg-gray-300 text-gray-500 cursor-not-allowed"
+                }`}
               >
                 📄 Simpan PDF
               </button>
@@ -506,6 +663,13 @@ function PrintContent() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          {/* Peringatan: cetak diblokir sampai status order "Dilaporkan" */}
+          {order && items.length > 0 && !canPrint && (
+            <div className="lg:col-span-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-3 text-sm">
+              ⚠️ Hasil belum dapat dicetak / disimpan PDF. Ubah kolom <strong>Status</strong> pada menu{" "}
+              <strong>Order Pemeriksaan</strong> menjadi <strong>"Dilaporkan"</strong> terlebih dahulu.
+            </div>
+          )}
           {/* Order List */}
           <div className="lg:col-span-1">
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm sticky top-6">
@@ -610,7 +774,9 @@ function PrintContent() {
                     className="bg-white mx-auto shadow-2xl rounded-sm"
                     style={{ width: "210mm", minHeight: "297mm", padding: "10mm" }}
                   >
-                    {order && <LabResultDocument order={order} items={items} letterhead={letterhead} qrAssets={qrAssets} />}
+                    {order && (
+                      <LabResultDocument order={order} items={items} letterhead={letterhead} qrAssets={qrAssets} criticalReports={criticalReports} />
+                    )}
                   </div>
                 </div>
               </div>
@@ -622,7 +788,7 @@ function PrintContent() {
       {/* PRINT AREA - Active during window.print() */}
       <div className="print-area">
         {order && items.length > 0 && (
-          <LabResultDocument order={order} items={items} letterhead={letterhead} qrAssets={qrAssets} />
+          <LabResultDocument order={order} items={items} letterhead={letterhead} qrAssets={qrAssets} criticalReports={criticalReports} />
         )}
       </div>
     </>

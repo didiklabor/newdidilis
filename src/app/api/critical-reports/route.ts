@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const user = await getAuthUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -149,12 +149,24 @@ export async function GET() {
   try {
     // Multi-tenant: hanya laporan milik akun login (dan sub-akunnya)
     const tenantId = await getEffectiveTenantId(user);
+
+    // Filter opsional ?orderId=<id> — dipakai menu Cetak Hasil untuk menampilkan
+    // Laporan Nilai Kritis pada print out / PDF hasil laboratorium.
+    const orderIdParam = request.nextUrl.searchParams.get("orderId");
+    const orderIdFilter =
+      orderIdParam && Number.isFinite(parseInt(orderIdParam)) ? parseInt(orderIdParam) : null;
+
+    const conditions = [
+      eq(criticalValueReports.tenantId, tenantId),
+      ...(orderIdFilter !== null ? [eq(criticalValueReports.orderId, orderIdFilter)] : []),
+    ];
+
     const reports = await db
       .select()
       .from(criticalValueReports)
-      .where(eq(criticalValueReports.tenantId, tenantId))
+      .where(and(...conditions))
       .orderBy(desc(criticalValueReports.jamLapor))
-      .limit(200);
+      .limit(orderIdFilter !== null ? 100 : 200);
 
     return NextResponse.json({ reports });
   } catch (error) {
