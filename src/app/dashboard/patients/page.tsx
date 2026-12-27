@@ -1,10 +1,16 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 import { apiGet, apiMutate, clearApiCache } from "@/lib/api-client";
+import {
+  PA_TEMPLATES,
+  printPaReport,
+  exportPaReportPdf,
+  type PaLetterhead,
+} from "@/lib/pa-report";
 
 interface Patient {
   id: number;
@@ -69,6 +75,14 @@ interface PaPatient {
   doctorName: string | null;
   examinationType: string | null;
   diagnosis: string | null;
+  makroskopis: string | null;
+  mikroskopis: string | null;
+  kesan: string | null;
+  saran: string | null;
+  catatan: string | null;
+  topografi: string | null;
+  morfologi: string | null;
+  selectedTemplates: string | null;
   createdAt: string;
 }
 
@@ -1224,6 +1238,14 @@ const EMPTY_PA_FORM = {
   examinationType: "",
   examinationTypeCustom: "",
   diagnosis: "",
+  makroskopis: "",
+  mikroskopis: "",
+  kesan: "",
+  saran: "",
+  catatan: "",
+  topografi: "",
+  morfologi: "",
+  paTemplates: [] as string[],
 };
 
 function PaPatientsSection({
@@ -1254,6 +1276,29 @@ function PaPatientsSection({
   const [paRmFound, setPaRmFound] = useState<PaSearchHit | null>(null);
   const dismissedPaRmRef = useRef<string | null>(null);
   const paFillingRef = useRef(false);
+
+  // Kop surat (letterhead) untuk cetak/PDF laporan PA
+  const [letterhead, setLetterhead] = useState<PaLetterhead | null>(null);
+  const [paPdfPreparing, setPaPdfPreparing] = useState<number | null>(null);
+  const [paExporting, setPaExporting] = useState(false);
+
+  // Filter Daftar Pasien PA
+  const [paSearch, setPaSearch] = useState("");
+  const [paDateField, setPaDateField] = useState<"receiveDate" | "reportDate" | "createdAt">("receiveDate");
+  const [paDateFrom, setPaDateFrom] = useState("");
+  const [paDateTo, setPaDateTo] = useState("");
+  const [paRoomFilter, setPaRoomFilter] = useState("");
+  const [paReferralFilter, setPaReferralFilter] = useState("");
+  const [paPaymentFilter, setPaPaymentFilter] = useState("");
+  const [paDoctorFilter, setPaDoctorFilter] = useState("");
+  const [paExamFilter, setPaExamFilter] = useState("");
+  const [paMalignantFilter, setPaMalignantFilter] = useState<"" | "true" | "false">("");
+
+  useEffect(() => {
+    apiGet<{ settings: PaLetterhead | null }>("/api/settings/letterhead", 60_000)
+      .then((d) => setLetterhead(d.settings))
+      .catch(() => setLetterhead(null));
+  }, []);
 
   const fetchPaPatients = useCallback(async () => {
     setPaLoading(true);
@@ -1434,6 +1479,17 @@ function PaPatientsSection({
     const inPolis = polisOptions.some((x) => x.name === p.asalRuangan);
     const inReferral = polisOptions.some((x) => x.name === p.referralSource);
     const inExam = PA_EXAM_TYPES.includes(p.examinationType || "");
+    // Ceklis template tersimpan (JSON) + fallback: field yang berisi isi otomatis tercentang
+    const savedTpl: string[] = (() => {
+      try {
+        const arr = JSON.parse(p.selectedTemplates || "[]");
+        return Array.isArray(arr) ? arr.filter((k: string) => PA_TEMPLATES.some((t) => t.key === k)) : [];
+      } catch {
+        return [];
+      }
+    })();
+    const autoTpl = PA_TEMPLATES.filter((t) => !!((p as unknown as Record<string, unknown>)[t.key])).map((t) => t.key);
+    const paTemplates = Array.from(new Set([...savedTpl, ...autoTpl]));
     setEditingPa(p);
     setPaForm({
       noRm: p.noRm || "",
@@ -1459,6 +1515,14 @@ function PaPatientsSection({
       examinationType: p.examinationType ? (inExam ? p.examinationType : "__custom") : "",
       examinationTypeCustom: p.examinationType && !inExam ? p.examinationType : "",
       diagnosis: p.diagnosis || "",
+      makroskopis: p.makroskopis || "",
+      mikroskopis: p.mikroskopis || "",
+      kesan: p.kesan || "",
+      saran: p.saran || "",
+      catatan: p.catatan || "",
+      topografi: p.topografi || "",
+      morfologi: p.morfologi || "",
+      paTemplates,
     });
     clearPaAux();
     onModalOpenChange(true);
@@ -1500,6 +1564,7 @@ function PaPatientsSection({
             ? paForm.examinationTypeCustom
             : paForm.examinationType,
         doctorName: doctors.find((d) => d.id.toString() === paForm.doctorId)?.name || "",
+        selectedTemplates: JSON.stringify(paForm.paTemplates),
       };
 
       if (editingPa) {
@@ -1531,6 +1596,153 @@ function PaPatientsSection({
     setPaDeleting(null);
   };
 
+  /* ---------- Filter & Export Daftar Pasien PA ---------- */
+  const paRoomOptions = useMemo(
+    () => Array.from(new Set([...paList.map((p) => p.asalRuangan).filter(Boolean) as string[], ...polisOptions.map((x) => x.name)])),
+    [paList, polisOptions]
+  );
+  const paReferralOptions = useMemo(
+    () => Array.from(new Set([...paList.map((p) => p.referralSource).filter(Boolean) as string[], ...polisOptions.map((x) => x.name)])),
+    [paList, polisOptions]
+  );
+  const paPaymentOptions = useMemo(
+    () => Array.from(new Set([...paList.map((p) => p.paymentStatus).filter(Boolean) as string[], ...paymentStatusOptions.map((x) => x.name)])),
+    [paList, paymentStatusOptions]
+  );
+  const paExamOptions = useMemo(
+    () => Array.from(new Set([...paList.map((p) => p.examinationType).filter(Boolean) as string[], ...PA_EXAM_TYPES])),
+    [paList]
+  );
+
+  const paFilterActive = Boolean(
+    paSearch || paDateFrom || paDateTo || paRoomFilter || paReferralFilter || paPaymentFilter || paDoctorFilter || paExamFilter || paMalignantFilter
+  );
+
+  const resetPaFilters = () => {
+    setPaSearch("");
+    setPaDateField("receiveDate");
+    setPaDateFrom("");
+    setPaDateTo("");
+    setPaRoomFilter("");
+    setPaReferralFilter("");
+    setPaPaymentFilter("");
+    setPaDoctorFilter("");
+    setPaExamFilter("");
+    setPaMalignantFilter("");
+  };
+
+  const paFiltered = useMemo(() => {
+    const q = paSearch.trim().toLowerCase();
+    return paList.filter((p) => {
+      if (q) {
+        const hay = `${p.name || ""} ${p.noPa || ""} ${p.noRm || ""} ${p.nik || ""} ${p.phone || ""} ${p.doctorName || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (paDateFrom || paDateTo) {
+        let val = "";
+        if (paDateField === "createdAt") val = (p.createdAt || "").slice(0, 10);
+        else if (paDateField === "reportDate") val = (p.reportDate || "").slice(0, 10);
+        else val = (p.receiveDate || "").slice(0, 10);
+        if (!val) return false;
+        if (paDateFrom && val < paDateFrom) return false;
+        if (paDateTo && val > paDateTo) return false;
+      }
+      if (paRoomFilter && (p.asalRuangan || "") !== paRoomFilter) return false;
+      if (paReferralFilter && (p.referralSource || "") !== paReferralFilter) return false;
+      if (paPaymentFilter && (p.paymentStatus || "") !== paPaymentFilter) return false;
+      if (paDoctorFilter && (p.doctorId ? String(p.doctorId) : "") !== paDoctorFilter) return false;
+      if (paExamFilter && (p.examinationType || "") !== paExamFilter) return false;
+      if (paMalignantFilter !== "" && String(p.malignant) !== paMalignantFilter) return false;
+      return true;
+    });
+  }, [paList, paSearch, paDateField, paDateFrom, paDateTo, paRoomFilter, paReferralFilter, paPaymentFilter, paDoctorFilter, paExamFilter, paMalignantFilter]);
+
+  const handlePaPrint = (p: PaPatient) => {
+    const ok = printPaReport(p, letterhead);
+    if (!ok) alert("Tidak dapat membuka jendela cetak. Periksa pengaturan popup browser Anda.");
+  };
+
+  const handlePaPdf = async (p: PaPatient) => {
+    setPaPdfPreparing(p.id);
+    try {
+      const stamp = p.noPa ? p.noPa.replace(/[^\w-]+/g, "_") : `ID-${p.id}`;
+      await exportPaReportPdf(p, letterhead, `Hasil-PA-${stamp}-${format(new Date(), "yyyyMMdd")}.pdf`);
+    } catch (err: any) {
+      console.error(err);
+      alert("Gagal membuat PDF: " + (err?.message || "kesalahan tidak diketahui"));
+    }
+    setPaPdfPreparing(null);
+  };
+
+  const handlePaExportExcel = async () => {
+    if (paFiltered.length === 0) {
+      alert("Tidak ada data yang cocok dengan filter untuk diexport");
+      return;
+    }
+    setPaExporting(true);
+    try {
+      const XLSX = await import("xlsx");
+      const rows = paFiltered.map((p, i) => ({
+        No: i + 1,
+        "No. PA": p.noPa || "-",
+        "No. RM": p.noRm || "-",
+        "Nama Pasien": p.name || "-",
+        JK: p.gender === "male" ? "L" : p.gender === "female" ? "P" : "-",
+        Umur: p.age || "-",
+        "Tgl Lahir": p.dateOfBirth || "-",
+        "Tempat Lahir": p.birthPlace || "-",
+        NIK: p.nik || "-",
+        Alamat: p.address || "-",
+        "Asal Ruangan": p.asalRuangan || "-",
+        "Asal Pasien (Rujukan)": p.referralSource || "-",
+        "Lokasi Jaringan/Sampel": p.sampleLocation || "-",
+        "Sifat Tumor": p.malignant === true ? "Ganas" : p.malignant === false ? "Tidak Ganas" : "-",
+        "Tgl Terima": p.receiveDate || "-",
+        "Tgl Jawab": p.reportDate || "-",
+        "Status Pembayaran": p.paymentStatus || "-",
+        "Dokter Pengirim": p.doctorName || "-",
+        "Jenis Pemeriksaan": p.examinationType || "-",
+        Diagnosis: p.diagnosis || "-",
+        Makroskopis: p.makroskopis || "-",
+        Mikroskopis: p.mikroskopis || "-",
+        Kesan: p.kesan || "-",
+        Saran: p.saran || "-",
+        Catatan: p.catatan || "-",
+        Topografi: p.topografi || "-",
+        Morfologi: p.morfologi || "-",
+        "Dibuat Pada": p.createdAt ? format(new Date(p.createdAt), "dd/MM/yyyy HH:mm:ss") : "-",
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws["!cols"] = [
+        { wch: 5 }, { wch: 14 }, { wch: 12 }, { wch: 28 }, { wch: 5 }, { wch: 14 }, { wch: 12 },
+        { wch: 16 }, { wch: 18 }, { wch: 38 }, { wch: 20 }, { wch: 20 }, { wch: 22 }, { wch: 12 },
+        { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 22 }, { wch: 20 }, { wch: 32 },
+        { wch: 50 }, { wch: 50 }, { wch: 42 }, { wch: 42 }, { wch: 42 }, { wch: 26 }, { wch: 26 },
+        { wch: 20 },
+      ];
+      ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: 27, r: rows.length } }) };
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Daftar Pasien PA");
+      XLSX.writeFile(wb, `Daftar-Pasien-PA-${format(new Date(), "yyyyMMdd-HHmm")}.xlsx`);
+    } catch (err: any) {
+      console.error(err);
+      alert("Gagal export Excel: " + (err?.message || "kesalahan tidak diketahui"));
+    }
+    setPaExporting(false);
+  };
+
+  /* ---------- Ceklis Template PA (kolom input tampil sesuai pilihan) ---------- */
+  const paTemplateChecked = (key: string) => paForm.paTemplates.includes(key);
+  const togglePaTemplate = (key: string, checked: boolean) => {
+    setPaForm((f) => ({
+      ...f,
+      paTemplates: checked ? [...f.paTemplates, key] : f.paTemplates.filter((k) => k !== key),
+    }));
+  };
+  const setPaTemplateValue = (key: string, value: string) => {
+    setPaForm((f) => ({ ...f, [key]: value }) as typeof f);
+  };
+
   const inputCls =
     "w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 outline-none bg-white";
   const labelCls = "block text-xs font-medium text-gray-600 mb-1";
@@ -1539,22 +1751,148 @@ function PaPatientsSection({
     <div className="space-y-6">
       {/* Daftar Pasien PA tersimpan */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-        <div className="px-6 py-4 border-b border-gray-200 bg-gray-50 flex items-center justify-between gap-3 flex-wrap">
+        <div className="px-6 py-4 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-semibold text-gray-900 text-sm">
-              🧬 Daftar Pasien PA ({paList.length})
+              🧬 Daftar Pasien PA ({paFilterActive ? `${paFiltered.length}/${paList.length}` : paList.length})
             </h3>
             <p className="text-xs text-gray-500 mt-0.5">
               Data terpisah dari pasien lab rutin — hanya tampil untuk akun Anda
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={openPaCreate}
-            className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm"
+            onClick={handlePaExportExcel}
+            disabled={paExporting || paFiltered.length === 0}
+            className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm"
           >
-            ➕ Tambah Pasien baru PA
+            {paExporting ? (
+              <>
+                <div className="animate-spin h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full" />
+                Menyiapkan...
+              </>
+            ) : (
+              "📊 Export Excel"
+            )}
           </button>
+            <button
+              onClick={openPaCreate}
+              className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm"
+            >
+              ➕ Tambah Pasien baru PA
+            </button>
+          </div>
         </div>
+
+
+        {/* ===== Panel Filter Lengkap ===== */}
+        <div className="px-4 py-3 border-b border-gray-200 bg-purple-50/30">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">🔍 Pencarian Bebas</label>
+              <input
+                type="text"
+                value={paSearch}
+                onChange={(e) => setPaSearch(e.target.value)}
+                placeholder="Nama, No. PA, No. RM, NIK, telepon, dokter..."
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Berdasarkan Tanggal</label>
+              <select
+                value={paDateField}
+                onChange={(e) => setPaDateField(e.target.value as "receiveDate" | "reportDate" | "createdAt")}
+                className={inputCls}
+              >
+                <option value="receiveDate">Tgl Terima</option>
+                <option value="reportDate">Tgl Jawab</option>
+                <option value="createdAt">Tgl Dibuat</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Filter Rentang Tanggal</label>
+              <div className="flex items-center gap-1.5">
+                <input type="date" value={paDateFrom} onChange={(e) => setPaDateFrom(e.target.value)} className={inputCls + " min-w-0 flex-1"} title="Dari tanggal" />
+                <span className="text-gray-400 text-xs shrink-0">s/d</span>
+                <input type="date" value={paDateTo} onChange={(e) => setPaDateTo(e.target.value)} className={inputCls + " min-w-0 flex-1"} title="Sampai tanggal" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Ruang</label>
+              <select value={paRoomFilter} onChange={(e) => setPaRoomFilter(e.target.value)} className={inputCls}>
+                <option value="">Semua Ruang</option>
+                {paRoomOptions.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Asal Pasien (Rujukan)</label>
+              <select value={paReferralFilter} onChange={(e) => setPaReferralFilter(e.target.value)} className={inputCls}>
+                <option value="">Semua Asal Pasien</option>
+                {paReferralOptions.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Status Pembayaran</label>
+              <select value={paPaymentFilter} onChange={(e) => setPaPaymentFilter(e.target.value)} className={inputCls}>
+                <option value="">Semua Status</option>
+                {paPaymentOptions.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Dokter Pengirim</label>
+              <select value={paDoctorFilter} onChange={(e) => setPaDoctorFilter(e.target.value)} className={inputCls}>
+                <option value="">Semua Dokter</option>
+                {doctors.map((d) => (
+                  <option key={d.id} value={String(d.id)}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Jenis Pemeriksaan</label>
+              <select value={paExamFilter} onChange={(e) => setPaExamFilter(e.target.value)} className={inputCls}>
+                <option value="">Semua Jenis</option>
+                {paExamOptions.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">Sifat Tumor</label>
+              <select
+                value={paMalignantFilter}
+                onChange={(e) => setPaMalignantFilter(e.target.value as "" | "true" | "false")}
+                className={inputCls}
+              >
+                <option value="">Semua</option>
+                <option value="true">Ganas</option>
+                <option value="false">Tidak Ganas</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-3 pt-3 border-t border-purple-100">
+            <p className="text-xs text-gray-500">
+              Menampilkan <span className="font-semibold text-gray-800">{paFiltered.length}</span> dari {paList.length} data
+              {paFilterActive ? " (filter aktif)" : ""} — Export Excel mengikuti filter yang dipilih
+            </p>
+            {paFilterActive && (
+              <button
+                onClick={resetPaFilters}
+                className="text-xs font-medium text-gray-600 border border-gray-300 rounded-lg px-3 py-1.5 hover:bg-gray-50 transition-colors"
+              >
+                ↺ Reset Filter
+              </button>
+            )}
+          </div>
+        </div>
+
+
 
         {paLoading ? (
           <div className="p-12 text-center">
@@ -1575,6 +1913,18 @@ function PaPatientsSection({
               ➕ Tambah Pasien baru PA
             </button>
           </div>
+        ) : paFiltered.length === 0 ? (
+          <div className="p-12 text-center">
+            <p className="text-4xl mb-3">🔎</p>
+            <h3 className="font-medium text-gray-900 mb-1">Tidak Ada Data Sesuai Filter</h3>
+            <p className="text-gray-500 text-sm">Ubah atau reset kolom filter untuk menampilkan data</p>
+            <button
+              onClick={resetPaFilters}
+              className="mt-3 text-sm text-purple-600 hover:text-purple-800 font-medium"
+            >
+              ↺ Reset Filter
+            </button>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -1592,7 +1942,7 @@ function PaPatientsSection({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {paList.map((p) => (
+                {paFiltered.map((p) => (
                   <tr key={p.id} className="hover:bg-purple-50/40 transition-colors">
                     <td className="py-3 px-4">
                       <div className="font-mono text-xs font-semibold text-purple-700">{p.noPa || "-"}</div>
@@ -1623,6 +1973,21 @@ function PaPatientsSection({
                       )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        onClick={() => handlePaPrint(p)}
+                        className="text-gray-600 hover:text-blue-700 text-xs font-medium mr-2"
+                        title="Cetak laporan PA formal dengan kop surat"
+                      >
+                        🖨️ Cetak
+                      </button>
+                      <button
+                        onClick={() => handlePaPdf(p)}
+                        disabled={paPdfPreparing === p.id}
+                        className="text-red-600 hover:text-red-700 text-xs font-medium mr-2 disabled:opacity-50"
+                        title="Unduh laporan PA sebagai PDF"
+                      >
+                        {paPdfPreparing === p.id ? "⏳..." : "📄 PDF"}
+                      </button>
                       <button
                         onClick={() => openPaEdit(p)}
                         className="text-blue-600 hover:text-blue-800 text-xs font-medium mr-2"
@@ -1990,6 +2355,97 @@ function PaPatientsSection({
                   className={inputCls + " resize-none"}
                   placeholder="Diagnosis / kesan klinik"
                 />
+              </div>
+
+              {/* ===== Pilih Template: kolom input tampil sesuai ceklis yang dipilih user ===== */}
+              <div className="border border-purple-200 rounded-xl overflow-hidden bg-white">
+                <div className="bg-purple-50/80 border-b border-purple-200 px-4 py-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-purple-900">
+                    📋 Pilih Template
+                  </h4>
+                  <p className="text-[11px] text-purple-600 mt-0.5">
+                    Centang template di bawah ini — kolom input akan tampil sesuai template yang dipilih/diceklist
+                  </p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-2 mt-3">
+                    {PA_TEMPLATES.map((t) => {
+                      const checked = paTemplateChecked(t.key);
+                      return (
+                        <label
+                          key={t.key}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 cursor-pointer select-none hover:text-purple-700"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => togglePaTemplate(t.key, e.target.checked)}
+                            className="w-4 h-4 rounded border-gray-300 accent-purple-600"
+                          />
+                          {t.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="p-4 space-y-3">
+                  {PA_TEMPLATES.filter((t) => paTemplateChecked(t.key)).length === 0 && (
+                    <p className="text-xs text-gray-400 italic py-2 text-center">
+                      Belum ada template yang diceklist — centang template di atas untuk menampilkan kolom input
+                    </p>
+                  )}
+
+                  {/* Makroskopis & Mikroskopis — textarea lebar */}
+                  {PA_TEMPLATES.filter((t) => ["makroskopis", "mikroskopis"].includes(t.key) && paTemplateChecked(t.key)).map((t) => (
+                    <div key={t.key}>
+                      <label className={labelCls}>
+                        {t.label} <span className="text-[10px] text-gray-400 font-normal">(teks bebas — bisa pendek atau panjang)</span>
+                      </label>
+                      <textarea
+                        value={(paForm as unknown as Record<string, string>)[t.key] || ""}
+                        onChange={(e) => setPaTemplateValue(t.key, e.target.value)}
+                        rows={4}
+                        className={inputCls + " resize-y leading-relaxed"}
+                        placeholder={t.placeholder}
+                      />
+                    </div>
+                  ))}
+
+                  {/* Topografi & Morfologi — berdampingan */}
+                  {PA_TEMPLATES.filter((t) => ["topografi", "morfologi"].includes(t.key) && paTemplateChecked(t.key)).length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {PA_TEMPLATES.filter((t) => ["topografi", "morfologi"].includes(t.key) && paTemplateChecked(t.key)).map((t) => (
+                        <div key={t.key}>
+                          <label className={labelCls}>
+                            {t.label} <span className="text-[10px] text-gray-400 font-normal">(teks bebas)</span>
+                          </label>
+                          <textarea
+                            value={(paForm as unknown as Record<string, string>)[t.key] || ""}
+                            onChange={(e) => setPaTemplateValue(t.key, e.target.value)}
+                            rows={2}
+                            className={inputCls + " resize-y leading-relaxed"}
+                            placeholder={t.placeholder}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Kesan, Saran, Catatan — textarea lebar */}
+                  {PA_TEMPLATES.filter((t) => ["kesan", "saran", "catatan"].includes(t.key) && paTemplateChecked(t.key)).map((t) => (
+                    <div key={t.key}>
+                      <label className={labelCls}>
+                        {t.label} <span className="text-[10px] text-gray-400 font-normal">(teks bebas — bisa pendek atau panjang)</span>
+                      </label>
+                      <textarea
+                        value={(paForm as unknown as Record<string, string>)[t.key] || ""}
+                        onChange={(e) => setPaTemplateValue(t.key, e.target.value)}
+                        rows={4}
+                        className={inputCls + " resize-y leading-relaxed"}
+                        placeholder={t.placeholder}
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {/* Footer Actions */}

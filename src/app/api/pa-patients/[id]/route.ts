@@ -87,6 +87,14 @@ export async function PUT(
       "paymentStatus",
       "examinationType",
       "diagnosis",
+      "makroskopis",
+      "mikroskopis",
+      "kesan",
+      "saran",
+      "catatan",
+      "topografi",
+      "morfologi",
+      "selectedTemplates",
     ];
     for (const f of fields) {
       if (body[f] !== undefined) updateData[f] = body[f] === "" ? null : body[f];

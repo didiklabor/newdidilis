@@ -76,6 +76,14 @@ export async function POST(request: NextRequest) {
       doctorName,
       examinationType,
       diagnosis,
+      makroskopis,
+      mikroskopis,
+      kesan,
+      saran,
+      catatan,
+      topografi,
+      morfologi,
+      selectedTemplates,
     } = body;
 
     if (!name || !name.trim()) {
@@ -137,6 +145,15 @@ export async function POST(request: NextRequest) {
         doctorName: doctorName?.trim() || null,
         examinationType: examinationType || null,
         diagnosis: diagnosis?.trim() || null,
+        // Laporan PA — teks bebas (tanpa batas panjang)
+        makroskopis: makroskopis?.trim() || null,
+        mikroskopis: mikroskopis?.trim() || null,
+        kesan: kesan?.trim() || null,
+        saran: saran?.trim() || null,
+        catatan: catatan?.trim() || null,
+        topografi: topografi?.trim() || null,
+        morfologi: morfologi?.trim() || null,
+        selectedTemplates: selectedTemplates || null,
         tenantId,
         createdBy: user.viewAsUserId || user.id,
         createdAt: new Date(),
