@@ -10,8 +10,22 @@ interface LetterheadSettings {
   hospitalAddress: string;
   hospitalEmail: string;
   hospitalPhone: string;
+  alamatSurat: string;
   logoLeft: string | null;
   logoRight: string | null;
+}
+
+// Bentuk data dari API (kolom alamat_surat bisa belum ada di data lama)
+interface LetterheadSettingsApi {
+  id?: number;
+  pemda?: string | null;
+  hospitalName?: string | null;
+  hospitalAddress?: string | null;
+  hospitalEmail?: string | null;
+  hospitalPhone?: string | null;
+  alamatSurat?: string | null;
+  logoLeft?: string | null;
+  logoRight?: string | null;
 }
 
 export default function LetterheadPage() {
@@ -21,6 +35,7 @@ export default function LetterheadPage() {
     hospitalAddress: "",
     hospitalEmail: "",
     hospitalPhone: "",
+    alamatSurat: "",
     logoLeft: null,
     logoRight: null,
   });
@@ -31,7 +46,7 @@ export default function LetterheadPage() {
   const rightInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    apiGet<{ settings?: LetterheadSettings | null }>("/api/settings/letterhead", 60_000)
+    apiGet<{ settings?: LetterheadSettingsApi | null }>("/api/settings/letterhead", 60_000)
       .then((data) => {
         if (data.settings) {
           setSettings({
@@ -40,6 +55,7 @@ export default function LetterheadPage() {
             hospitalAddress: data.settings.hospitalAddress || "",
             hospitalEmail: data.settings.hospitalEmail || "",
             hospitalPhone: data.settings.hospitalPhone || "",
+            alamatSurat: data.settings.alamatSurat || "",
             logoLeft: data.settings.logoLeft || null,
             logoRight: data.settings.logoRight || null,
           });
@@ -171,6 +187,26 @@ export default function LetterheadPage() {
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                 />
               </div>
+            </div>
+
+            {/* Alamat Surat — tampil pada baris "<alamat surat>, <tanggal>" di atas tulisan Petugas Laboratorium */}
+            <div className="pt-2 border-t border-gray-100">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Alamat Surat
+              </label>
+              <textarea
+                rows={2}
+                maxLength={255}
+                value={settings.alamatSurat}
+                onChange={(e) => setSettings({ ...settings, alamatSurat: e.target.value })}
+                placeholder="cth: Jln.Raya Belitang-Rasuan No.1, Ogan Komering Ulu Timur"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+              />
+              <p className="text-[11px] text-gray-400 mt-1">
+                Ditampilkan pada hasil laboratorium klinik sebagai kalimat
+                "&lt;Alamat Surat&gt;, &lt;tanggal&gt;" di atas tulisan "Petugas Laboratorium".
+                Tersimpan khusus untuk akun login Anda (multi-tenant).
+              </p>
             </div>
           </div>
 

@@ -37,6 +37,9 @@ interface OrderItem {
   referenceMin: string | null;
   referenceMax: string | null;
   referenceText: string | null;
+  // Batas nilai kritis dari Katalog Tes (notifikasi "↑↑ krit")
+  criticalMin: string | null;
+  criticalMax: string | null;
   flag: string | null;
   notes: string | null;
 }
@@ -78,6 +81,41 @@ function ResultsContent() {
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<any>(null);
   const [analysisError, setAnalysisError] = useState("");
+
+  // ===== Nilai kritis: notifikasi "↑↑ krit" + Laporan Nilai Kritis (wajib diisi) =====
+  // Baris laporan per parameter kritis: parameter (otomatis), nilai (wajib diisi user),
+  // pelapor (user), penerima (user), jam lapor (otomatis oleh sistem saat Simpan)
+  interface CriticalRow {
+    itemId: number;
+    parameter: string;
+    satuan: string | null;
+    jenis: "tinggi" | "rendah";
+    nilai: string;
+    pelapor: string;
+    penerima: string;
+  }
+  const [showCriticalModal, setShowCriticalModal] = useState(false);
+  const [criticalRows, setCriticalRows] = useState<CriticalRow[]>([]);
+  const [criticalSaving, setCriticalSaving] = useState(false);
+  const [criticalClock, setCriticalClock] = useState("");
+  const [pendingAndPrint, setPendingAndPrint] = useState(false);
+  const [currentUserName, setCurrentUserName] = useState("");
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setCurrentUserName(String(d?.user?.fullNameTitle || d?.user?.name || "")))
+      .catch(() => {});
+  }, []);
+
+  // Jam lapor otomatis (tampilan langsung pada dialog; nilai final dicatat sistem saat Simpan)
+  useEffect(() => {
+    if (!showCriticalModal) return;
+    const tick = () => setCriticalClock(new Date().toLocaleString("id-ID", { hour12: false }));
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [showCriticalModal]);
 
   useEffect(() => {
     setCanAnalyze(getCanAnalyzeClient());
@@ -168,6 +206,22 @@ function ResultsContent() {
     return "";
   };
 
+  /** Deteksi nilai kritis: "tinggi" (di atas Nilai Kritis Maksimum) / "rendah" (di bawah Nilai Kritis Minimum) / null */
+  const criticalOf = (item: OrderItem, value: string): "tinggi" | "rendah" | null => {
+    const n = parseFloat(value);
+    if (value === null || value === undefined || isNaN(n)) return null;
+    if (item.criticalMin && String(item.criticalMin).trim() !== "" && n < parseFloat(String(item.criticalMin))) return "rendah";
+    if (item.criticalMax && String(item.criticalMax).trim() !== "" && n > parseFloat(String(item.criticalMax))) return "tinggi";
+    return null;
+  };
+
+  /** Semua item dengan hasil terisi yang bernilai kritis (untuk banner notifikasi otomatis) */
+  const criticalItems = items.filter((item) => {
+    const r = results[item.id];
+    if (!r?.result) return false;
+    return criticalOf(item, r.result) !== null;
+  });
+
   const getChoiceOptions = (item: OrderItem): string[] | null => {
     const low = (item.referenceText || "").toLowerCase();
     if (/reaktif/.test(low)) return ["Reaktif", "Non Reaktif"];
@@ -242,6 +296,102 @@ function ResultsContent() {
   };
 
   const handleSave = async (andPrint: boolean = false) => {
+    if (!selectedOrderId) return;
+
+    // Nilai kritis terdeteksi → "Laporan Nilai Kritis" muncul otomatis & WAJIB diisi
+    // sebelum hasil dapat disimpan. jam lapor dicatat otomatis oleh sistem saat
+    // tombol Simpan pada laporan diklik.
+    const critRows: CriticalRow[] = [];
+    for (const item of items) {
+      const r = results[item.id];
+      if (!r?.result) continue;
+      const jenis = criticalOf(item, r.result);
+      if (!jenis) continue;
+      critRows.push({
+        itemId: item.id,
+        parameter: item.testName,
+        satuan: item.unit,
+        jenis,
+        nilai: String(r.result || "").trim(),
+        pelapor: currentUserName,
+        penerima: "",
+      });
+    }
+
+    if (critRows.length > 0) {
+      setPendingAndPrint(andPrint);
+      setCriticalRows(critRows);
+      setShowCriticalModal(true);
+      return;
+    }
+
+    await doSave(andPrint);
+  };
+
+  const updateCriticalRow = (
+    itemId: number,
+    field: "nilai" | "pelapor" | "penerima",
+    value: string
+  ) => {
+    setCriticalRows((prev) =>
+      prev.map((row) => (row.itemId === itemId ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const handleCriticalSubmit = async () => {
+    if (!selectedOrderId) return;
+
+    const invalid = criticalRows.some(
+      (r) => !r.nilai.trim() || !r.pelapor.trim() || !r.penerima.trim()
+    );
+    if (invalid) {
+      alert("Kolom Nilai, Pelapor, dan Penerima wajib diisi untuk setiap parameter bernilai kritis.");
+      return;
+    }
+
+    setCriticalSaving(true);
+    try {
+      const token = localStorage.getItem("lis_token");
+      const viewAsUserId = localStorage.getItem("viewAsUserId");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      if (viewAsUserId) headers["X-View-As"] = viewAsUserId;
+
+      const res = await fetch("/api/critical-reports", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          orderId: selectedOrderId,
+          reports: criticalRows.map((r) => ({
+            parameter: r.parameter,
+            nilai: r.nilai.trim(),
+            satuan: r.satuan,
+            jenis: r.jenis,
+            pelapor: r.pelapor.trim(),
+            penerima: r.penerima.trim(),
+          })),
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Gagal menyimpan laporan nilai kritis");
+        setCriticalSaving(false);
+        return;
+      }
+    } catch {
+      alert("Gagal menyimpan laporan nilai kritis");
+      setCriticalSaving(false);
+      return;
+    }
+    setCriticalSaving(false);
+    setShowCriticalModal(false);
+
+    // Lanjutkan penyimpanan hasil yang tertunda
+    await doSave(pendingAndPrint);
+  };
+
+  const doSave = async (andPrint: boolean) => {
     if (!selectedOrderId) return;
     setSaving(true);
 
@@ -580,6 +730,33 @@ function ResultsContent() {
                 </div>
               )}
 
+              {/* Notifikasi otomatis nilai kritis */}
+              {criticalItems.length > 0 && !showCriticalModal && (
+                <div className="px-6 py-3 bg-red-50 border-b border-red-200">
+                  <div className="flex items-start gap-2">
+                    <span className="text-red-600 text-lg leading-none">⚠</span>
+                    <div className="text-sm text-red-800">
+                      <span className="font-bold">Nilai Kritis Terdeteksi: </span>
+                      {criticalItems.map((item) => {
+                        const crit = criticalOf(item, results[item.id]?.result || "");
+                        return (
+                          <span key={item.id} className="inline-flex items-center gap-1 mr-2 font-semibold">
+                            {item.testName} ({results[item.id]?.result}
+                            {item.unit ? ` ${item.unit}` : ""}){" "}
+                            <span className="font-bold text-red-600">
+                              {crit === "tinggi" ? "↑↑ krit" : "↓↓ krit"}
+                            </span>
+                          </span>
+                        );
+                      })}
+                      <span className="block text-xs mt-0.5 text-red-700">
+                        Laporan Nilai Kritis wajib diisi saat menyimpan hasil.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Items Table */}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -597,6 +774,7 @@ function ResultsContent() {
                   <tbody className="divide-y divide-gray-100">
                     {items.map((item) => {
                       const r = results[item.id] || { result: "", flag: "", notes: "" };
+                      const crit = r.result ? criticalOf(item, r.result) : null;
                       return (
                         <tr key={item.id} className="hover:bg-gray-50/60 transition-colors">
                           <td className="py-3 px-4">
@@ -616,7 +794,9 @@ function ResultsContent() {
                                     value={r.result}
                                     onChange={(e) => updateResult(item.id, "result", e.target.value, item)}
                                     className={`w-full px-3 py-1.5 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500 font-medium ${
-                                      r.flag === "H"
+                                      crit
+                                        ? "border-red-400 bg-red-50 text-red-900 font-bold"
+                                        : r.flag === "H"
                                         ? "border-red-300 bg-red-50/70 text-red-900 font-bold"
                                         : r.flag === "L"
                                         ? "border-blue-300 bg-blue-50/70 text-blue-900 font-bold"
@@ -643,7 +823,14 @@ function ResultsContent() {
                                 : "-")}
                           </td>
                           <td className="py-3 px-4 text-center">
-                            {r.flag ? (
+                            {crit ? (
+                              <span
+                                className="inline-flex px-2 py-0.5 rounded text-xs font-bold bg-red-600 text-white border border-red-700"
+                                title={crit === "tinggi" ? "Nilai kritis tinggi (di atas Nilai Kritis Maksimum)" : "Nilai kritis rendah (di bawah Nilai Kritis Minimum)"}
+                              >
+                                {crit === "tinggi" ? "↑↑ krit" : "↓↓ krit"}
+                              </span>
+                            ) : r.flag ? (
                               <span
                                 className={`inline-flex px-2 py-0.5 rounded text-xs font-bold ${
                                   r.flag === "H"
@@ -709,6 +896,130 @@ function ResultsContent() {
           )}
         </div>
       </div>
+
+      {/* ===== DIALOG LAPORAN NILAI KRITIS (muncul otomatis, wajib diisi) ===== */}
+      {showCriticalModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl border-t-4 border-red-600">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-red-100 bg-red-50">
+              <h2 className="text-lg font-bold text-red-800">
+                ⚠ Laporan Nilai Kritis
+              </h2>
+              <p className="text-sm text-red-700 mt-1">
+                Nilai parameter di luar batas nilai kritis terdeteksi. Laporan ini{" "}
+                <strong>wajib diisi</strong> sebelum hasil pemeriksaan dapat disimpan.
+              </p>
+              <p className="text-xs text-gray-600 mt-1.5">
+                Pasien: <strong>{orderHeader?.patientName || "-"}</strong> · RM:{" "}
+                <span className="font-mono">{orderHeader?.patientMrn || "-"}</span> · No. Lab:{" "}
+                <span className="font-mono">{orderHeader?.noLab || orderHeader?.orderNo || "-"}</span>
+              </p>
+            </div>
+
+            {/* Tabel laporan */}
+            <div className="p-6">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm border border-gray-200 rounded-lg">
+                  <thead>
+                    <tr className="bg-gray-50 border-b border-gray-200 text-xs font-semibold text-gray-600 uppercase">
+                      <th className="text-left py-2.5 px-3">Parameter (otomatis)</th>
+                      <th className="text-center py-2.5 px-3 w-28">Flag</th>
+                      <th className="text-left py-2.5 px-3 w-36">Nilai *</th>
+                      <th className="text-left py-2.5 px-3 w-52">Pelapor *</th>
+                      <th className="text-left py-2.5 px-3 w-52">Penerima *</th>
+                      <th className="text-left py-2.5 px-3 w-56">Jam Lapor (otomatis)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {criticalRows.map((row) => (
+                      <tr key={row.itemId} className="bg-red-50/40">
+                        <td className="py-2.5 px-3 font-semibold text-gray-900">
+                          {row.parameter}
+                          {row.satuan ? <span className="text-xs text-gray-400 ml-1">({row.satuan})</span> : null}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className="inline-flex px-2 py-0.5 rounded text-xs font-bold bg-red-600 text-white border border-red-700">
+                            {row.jenis === "tinggi" ? "↑↑ krit" : "↓↓ krit"}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="text"
+                            value={row.nilai}
+                            onChange={(e) => updateCriticalRow(row.itemId, "nilai", e.target.value)}
+                            placeholder="Nilai kritis..."
+                            className="w-full px-2.5 py-1.5 border border-red-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-red-500 font-semibold"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="text"
+                            value={row.pelapor}
+                            onChange={(e) => updateCriticalRow(row.itemId, "pelapor", e.target.value)}
+                            placeholder="Nama pelapor..."
+                            className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="text"
+                            value={row.penerima}
+                            onChange={(e) => updateCriticalRow(row.itemId, "penerima", e.target.value)}
+                            placeholder="Nama penerima laporan..."
+                            className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded-lg text-xs text-gray-700 font-mono whitespace-nowrap">
+                            {criticalClock || "-"}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-4 space-y-1">
+                <p className="text-xs text-gray-500">
+                  Kolom <strong>Parameter</strong> terisi otomatis oleh sistem dari parameter yang
+                  bernilai kritis. Kolom <strong>Nilai</strong>, <strong>Pelapor</strong>, dan{" "}
+                  <strong>Penerima</strong> wajib diisi.
+                </p>
+                <p className="text-xs text-gray-500">
+                  <strong>Jam Lapor</strong> dicatat otomatis oleh sistem pada saat tombol{" "}
+                  <strong>Simpan</strong> diklik.
+                </p>
+              </div>
+            </div>
+
+            {/* Tombol aksi */}
+            <div className="px-6 py-4 border-t border-gray-200 flex flex-col sm:flex-row gap-3 justify-end bg-gray-50">
+              <button
+                type="button"
+                onClick={() => {
+                  // Batal = batalkan penyimpanan hasil (laporan wajib)
+                  setShowCriticalModal(false);
+                  setCriticalRows([]);
+                }}
+                disabled={criticalSaving}
+                className="px-5 py-2.5 border border-gray-300 bg-white text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleCriticalSubmit}
+                disabled={criticalSaving}
+                className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50 shadow-sm"
+              >
+                {criticalSaving ? "Menyimpan..." : "💾 Simpan Laporan & Lanjutkan"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

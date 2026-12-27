@@ -14,6 +14,8 @@ interface Test {
   referenceMin: string | null;
   referenceMax: string | null;
   referenceText: string | null;
+  criticalMin: string | null;
+  criticalMax: string | null;
   price: string | null;
   turnaroundHours: number | null;
   turnaroundMinutes: number | null;
@@ -72,6 +74,12 @@ export default function TestsPage() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [addingCategory, setAddingCategory] = useState(false);
   const newCategoryInputRef = useRef<HTMLInputElement | null>(null);
+  // Kelola kategori: edit (ganti nama) & hapus permanen kategori dropdown
+  const [showCatManage, setShowCatManage] = useState(false);
+  const [editingCatId, setEditingCatId] = useState<number | null>(null);
+  const [editingCatName, setEditingCatName] = useState("");
+  const [catSaving, setCatSaving] = useState(false);
+  const [catDeletingId, setCatDeletingId] = useState<number | null>(null);
   const [form, setForm] = useState({
     code: "",
     name: "",
@@ -81,6 +89,8 @@ export default function TestsPage() {
     referenceMin: "",
     referenceMax: "",
     referenceText: "",
+    criticalMin: "",
+    criticalMax: "",
     price: "",
     turnaroundMinutes: "",
   });
@@ -164,6 +174,59 @@ export default function TestsPage() {
     setAddingCategory(false);
   };
 
+  // === Kelola kategori: edit (ganti nama) & hapus permanen ===
+
+  const startEditCategory = (c: Category) => {
+    setEditingCatId(c.id);
+    setEditingCatName(c.name);
+  };
+
+  const cancelEditCategory = () => {
+    setEditingCatId(null);
+    setEditingCatName("");
+  };
+
+  const handleEditCategory = async () => {
+    if (editingCatId == null) return;
+    const name = editingCatName.trim();
+    if (!name) {
+      alert("Nama kategori wajib diisi");
+      return;
+    }
+    setCatSaving(true);
+    try {
+      await apiMutate("/api/tests/categories", "PUT", { id: editingCatId, name });
+      setCategories((prev) =>
+        prev.map((c) => (c.id === editingCatId ? { ...c, name } : c))
+      );
+      cancelEditCategory();
+    } catch (err: any) {
+      alert(err.message || "Gagal mengubah kategori");
+    }
+    setCatSaving(false);
+  };
+
+  const handleDeleteCategory = async (c: Category) => {
+    const inUse = tests.some((t) => t.categoryId === c.id);
+    const msg = inUse
+      ? `Hapus PERMANEN kategori "${c.name}"? Tes yang masih memakai kategori ini akan menjadi tanpa kategori. Tindakan ini tidak dapat dibatalkan.`
+      : `Hapus PERMANEN kategori "${c.name}"? Tindakan ini tidak dapat dibatalkan.`;
+    if (!confirm(msg)) return;
+
+    setCatDeletingId(c.id);
+    try {
+      await apiMutate(`/api/tests/categories?id=${c.id}`, "DELETE");
+      setCategories((prev) => prev.filter((x) => x.id !== c.id));
+      // Jika kategori yang dihapus sedang dipilih pada form, kosongkan pilihannya
+      setForm((f) =>
+        f.categoryId === String(c.id) ? { ...f, categoryId: "" } : f
+      );
+    } catch (err: any) {
+      alert(err.message || "Gagal menghapus kategori");
+    }
+    setCatDeletingId(null);
+  };
+
   const filtered = tests.filter(
     (t) =>
       t.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -190,10 +253,13 @@ export default function TestsPage() {
       referenceMin: "",
       referenceMax: "",
       referenceText: "",
+      criticalMin: "",
+      criticalMax: "",
       price: "",
       turnaroundMinutes: "",
     });
     setShowCatForm(false);
+    setShowCatManage(false);
     setNewCategoryName("");
     setShowModal(true);
     // Fresh categories every time the form opens so new categories show up fast
@@ -213,10 +279,13 @@ export default function TestsPage() {
       referenceMin: t.referenceMin || "",
       referenceMax: t.referenceMax || "",
       referenceText: t.referenceText || "",
+      criticalMin: t.criticalMin || "",
+      criticalMax: t.criticalMax || "",
       price: t.price || "",
       turnaroundMinutes: tatMinutes != null ? tatMinutes.toString() : "",
     });
     setShowCatForm(false);
+    setShowCatManage(false);
     setNewCategoryName("");
     setShowModal(true);
     // Fresh categories every time the form opens so new categories show up fast
@@ -240,6 +309,8 @@ export default function TestsPage() {
         referenceMin: form.referenceMin || null,
         referenceMax: form.referenceMax || null,
         referenceText: form.referenceText || null,
+        criticalMin: form.criticalMin || null,
+        criticalMax: form.criticalMax || null,
         price: form.price || "0",
         turnaroundMinutes: form.turnaroundMinutes ? parseInt(form.turnaroundMinutes) : null,
       };
@@ -440,16 +511,111 @@ export default function TestsPage() {
                     ))}
                   </select>
                   {isSuperadmin && !showCatForm && (
-                    <button
-                      type="button"
-                      onClick={() => setShowCatForm(true)}
-                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800"
-                    >
-                      + Tambah Kategori
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCatForm(true);
+                          setShowCatManage(false);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800"
+                      >
+                        + Tambah Kategori
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCatManage((v) => !v);
+                          setShowCatForm(false);
+                          cancelEditCategory();
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800"
+                      >
+                        ✏️ Edit / Hapus Kategori
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
+
+              {isSuperadmin && showCatManage && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <label className="block text-sm font-medium text-blue-800 mb-1">
+                    Kelola Kategori (Edit / Hapus Permanen)
+                  </label>
+                  <p className="text-[11px] text-blue-500 mb-3">
+                    ✏️ Edit mengganti nama kategori pada dropdown. 🗑️ Hapus menghapus kategori secara
+                    permanen — tes yang memakainya menjadi tanpa kategori.
+                  </p>
+                  {categories.length === 0 ? (
+                    <p className="text-xs text-gray-500">Belum ada kategori.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-52 overflow-y-auto">
+                      {categories.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between gap-2 bg-white border border-blue-100 rounded-lg px-3 py-2"
+                        >
+                          {editingCatId === c.id ? (
+                            <>
+                              <input
+                                type="text"
+                                value={editingCatName}
+                                onChange={(e) => setEditingCatName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleEditCategory();
+                                  }
+                                }}
+                                maxLength={100}
+                                autoFocus
+                                className="flex-1 px-2 py-1 border border-blue-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleEditCategory}
+                                disabled={catSaving}
+                                className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {catSaving ? "..." : "💾 Simpan"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelEditCategory}
+                                className="px-3 py-1 border border-gray-300 bg-white text-gray-600 rounded-lg text-xs font-medium hover:bg-gray-50 whitespace-nowrap"
+                              >
+                                Batal
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-sm text-gray-800 font-medium truncate">{c.name}</span>
+                              <span className="flex items-center gap-3 flex-shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditCategory(c)}
+                                  className="text-blue-600 hover:text-blue-800 text-xs font-medium"
+                                >
+                                  ✏️ Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCategory(c)}
+                                  disabled={catDeletingId === c.id}
+                                  className="text-red-500 hover:text-red-700 text-xs font-medium disabled:opacity-50"
+                                >
+                                  {catDeletingId === c.id ? "..." : "🗑️ Hapus Permanen"}
+                                </button>
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {isSuperadmin && showCatForm && (
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
@@ -556,6 +722,33 @@ export default function TestsPage() {
                     placeholder="e.g., 16.0"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                   />
+                </div>
+              </div>
+
+              {/* Nilai Kritis — hasil di luar batas ini otomatis ditandai "↑↑ krit" (merah) pada menu Input
+                  dan wajib dilaporkan pada Laporan Nilai Kritis */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-red-700 mb-1">Nilai Kritis Minimum</label>
+                  <input
+                    type="text"
+                    value={form.criticalMin}
+                    onChange={(e) => setForm({ ...form, criticalMin: e.target.value })}
+                    placeholder="e.g., 7.0"
+                    className="w-full px-3 py-2 border border-red-200 rounded-lg text-sm focus:ring-2 focus:ring-red-500 outline-none"
+                  />
+                  <p className="text-[10px] text-gray-400 mt-1">Hasil di bawah nilai ini = nilai kritis rendah</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-red-700 mb-1">Nilai Kritis Maksimum</label>
+                  <input
+                    type="text"
+                    value={form.criticalMax}
+                    onChange={(e) => setForm({ ...form, criticalMax: e.target.value })}
+                    placeholder="e.g., 20.0"
+                    className="w-full px-3 py-2 border border-red-200 rounded-lg text-sm focus:ring-2 focus:ring-red-500 outline-none"
+                  />
+                  <p className="text-[10px] text-gray-400 mt-1">Hasil di atas nilai ini = nilai kritis tinggi</p>
                 </div>
               </div>
 

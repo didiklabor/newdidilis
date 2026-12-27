@@ -10,6 +10,7 @@ interface GlobalDbState {
   isAvailable?: boolean | null;
   lastCheck?: number;
   inFlightCheck?: Promise<boolean> | null;
+  schemaEnsured?: boolean;
 }
 
 const globalForDb = globalThis as unknown as { __lis_db_state?: GlobalDbState };
@@ -73,6 +74,12 @@ export async function isDbAvailable(): Promise<boolean> {
       client.release();
       if (!state.db) {
         state.db = drizzle(pool, { schema });
+      }
+      // Bootstrap skema runtime (idempoten, sekali per instance):
+      // kolom/tabel fitur baru (nilai kritis, alamat surat kop surat, laporan nilai kritis)
+      if (state.db && !state.schemaEnsured) {
+        const { ensureAppSchema } = await import("./ensure-schema");
+        state.schemaEnsured = await ensureAppSchema(state.db);
       }
       state.isAvailable = true;
       state.lastCheck = Date.now();

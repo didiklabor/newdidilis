@@ -184,6 +184,7 @@ export interface MockLetterhead {
   hospitalAddress: string | null;
   hospitalEmail: string | null;
   hospitalPhone: string | null;
+  alamatSurat: string | null;
   logoLeft: string | null;
   logoRight: string | null;
 }
@@ -528,6 +529,7 @@ export const mockLetterhead: MockLetterhead = {
   hospitalAddress: "Jl. Kesehatan No. 123, Jakarta Selatan 12345",
   hospitalEmail: "info@labklinik-sentosa.id",
   hospitalPhone: "(021) 12345678",
+  alamatSurat: null,
   logoLeft: null,
   logoRight: null,
 };

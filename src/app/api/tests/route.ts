@@ -63,6 +63,8 @@ export async function GET(request: NextRequest) {
         referenceMin: testCatalog.referenceMin,
         referenceMax: testCatalog.referenceMax,
         referenceText: testCatalog.referenceText,
+        criticalMin: testCatalog.criticalMin,
+        criticalMax: testCatalog.criticalMax,
         price: testCatalog.price,
         turnaroundHours: testCatalog.turnaroundHours,
         turnaroundMinutes: testCatalog.turnaroundMinutes,
@@ -176,6 +178,8 @@ export async function POST(request: NextRequest) {
         referenceMin: body.referenceMin || null,
         referenceMax: body.referenceMax || null,
         referenceText: body.referenceText || null,
+        criticalMin: body.criticalMin || null,
+        criticalMax: body.criticalMax || null,
         price: body.price || "0",
         turnaroundMinutes: tatMinutes,
         // Legacy column: only fill when minutes map cleanly to whole hours

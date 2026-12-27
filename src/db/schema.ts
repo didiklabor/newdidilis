@@ -234,6 +234,10 @@ export const testCatalog = pgTable(
   referenceMin: numeric("reference_min"),
   referenceMax: numeric("reference_max"),
   referenceText: text("reference_text"),
+  // Nilai kritis — hasil di luar batas ini ditandai "↑↑ krit" (merah) pada menu Input
+  // dan wajib dilaporkan pada "Laporan Nilai Kritis"
+  criticalMin: numeric("critical_min"),
+  criticalMax: numeric("critical_max"),
   price: numeric("price", { precision: 12, scale: 2 }).default("0"),
   turnaroundHours: integer("turnaround_hours").default(24),
   // Authoritative TAT in minutes (supports values below 60 minutes)
@@ -399,6 +403,40 @@ export const appSettings = pgTable("app_settings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+// Laporan Nilai Kritis — diisi otomatis muncul pada menu Input Hasil ketika
+// nilai parameter berada di luar batas nilai kritis (katalog tes).
+// jam_lapor dicatat otomatis oleh sistem saat user klik tombol Simpan.
+export const criticalValueReports = pgTable(
+  "critical_value_reports",
+  {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id"),
+  orderNo: varchar("order_no", { length: 50 }),
+  noLab: varchar("no_lab", { length: 50 }),
+  patientId: integer("patient_id"),
+  patientName: varchar("patient_name", { length: 255 }),
+  patientMrn: varchar("patient_mrn", { length: 50 }),
+  // Parameter pemeriksaan yang bernilai kritis (otomatis dari sistem)
+  parameter: varchar("parameter", { length: 255 }).notNull(),
+  // Nilai kritis yang diisi/dikonfirmasi user
+  nilai: varchar("nilai", { length: 100 }).notNull(),
+  satuan: varchar("satuan", { length: 50 }),
+  // tinggi (di atas nilai kritis maksimum) | rendah (di bawah nilai kritis minimum)
+  jenis: varchar("jenis", { length: 20 }),
+  pelapor: varchar("pelapor", { length: 255 }).notNull(),
+  penerima: varchar("penerima", { length: 255 }).notNull(),
+  // Otomatis oleh sistem, dicatat saat tombol Simpan diklik
+  jamLapor: timestamp("jam_lapor").defaultNow().notNull(),
+  tenantId: integer("tenant_id"),
+  reportedBy: integer("reported_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+},
+  (table) => [
+    index("idx_critical_reports_tenant_id").on(table.tenantId),
+    index("idx_critical_reports_order_id").on(table.orderId),
+  ]
+);
+
 // Letterhead settings (Kop Surat) — per tenant
 export const letterheadSettings = pgTable(
   "letterhead_settings",
@@ -409,6 +447,9 @@ export const letterheadSettings = pgTable(
   hospitalAddress: text("hospital_address"),
   hospitalEmail: varchar("hospital_email", { length: 255 }),
   hospitalPhone: varchar("hospital_phone", { length: 100 }),
+  // Alamat surat per-tenant (diinput pada menu Kop Surat) — tampil pada baris
+  // "<alamat surat>, <tanggal>" di atas tulisan "Petugas Laboratorium" hasil cetak/PDF
+  alamatSurat: varchar("alamat_surat", { length: 255 }),
   logoLeft: text("logo_left"),
   logoRight: text("logo_right"),
   // Multi-tenant: owner account (tenant root user id)

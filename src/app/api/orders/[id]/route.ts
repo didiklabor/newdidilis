@@ -92,6 +92,9 @@ export async function GET(
         referenceMin: orderItems.referenceMin,
         referenceMax: orderItems.referenceMax,
         referenceText: orderItems.referenceText,
+        // Batas nilai kritis dari Katalog Tes (untuk notifikasi "↑↑ krit" pada menu Input)
+        criticalMin: testCatalog.criticalMin,
+        criticalMax: testCatalog.criticalMax,
         flag: orderItems.flag,
         notes: orderItems.notes,
         enteredAt: orderItems.enteredAt,

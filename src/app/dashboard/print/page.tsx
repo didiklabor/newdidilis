@@ -14,6 +14,7 @@ interface LetterheadSettings {
   hospitalAddress: string | null;
   hospitalEmail: string | null;
   hospitalPhone: string | null;
+  alamatSurat?: string | null;
   logoLeft: string | null;
   logoRight: string | null;
 }
@@ -434,8 +435,10 @@ function PrintContent() {
       const hospitalName = (letterhead?.hospitalName || "").trim();
       const doctorName = (dokterPjKlinik || "").trim();
       const atlmName = (atlmFullName || "").trim();
-      // Baris atas kolom kanan: "<Alamat Surat>, <tanggal>" (fallback: nama pasien bila alamat belum diisi)
-      const letterLine = `${(alamatSurat || order.patientName || "-").trim()}, ${format(printedAt, "dd MMMM yyyy", { locale: idLocale })}`;
+      // Baris atas kolom kanan: "<Alamat Surat>, <tanggal>" (di atas tulisan "Petugas Laboratorium").
+      // Prioritas sumber: Alamat Surat per-tenant dari menu Kop Surat → Alamat Surat menu Pengaturan →
+      // fallback nama pasien bila alamat belum diisi.
+      const letterLine = `${((letterhead?.alamatSurat || "").trim() || alamatSurat || order.patientName || "-").trim()}, ${format(printedAt, "dd MMMM yyyy", { locale: idLocale })}`;
 
       const doctorText = buildDoctorQrText({
         patientName: order.patientName || "-",

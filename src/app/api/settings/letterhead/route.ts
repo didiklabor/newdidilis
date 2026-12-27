@@ -39,13 +39,14 @@ export async function POST(request: NextRequest) {
 
   if (!(await isDbAvailable())) {
     const body = await request.json();
-    const { pemda, hospitalName, hospitalAddress, hospitalEmail, hospitalPhone, logoLeft, logoRight } = body;
+    const { pemda, hospitalName, hospitalAddress, hospitalEmail, hospitalPhone, alamatSurat, logoLeft, logoRight } = body;
     Object.assign(mockLetterhead, {
       pemda: pemda || mockLetterhead.pemda,
       hospitalName: hospitalName || mockLetterhead.hospitalName,
       hospitalAddress: hospitalAddress || mockLetterhead.hospitalAddress,
       hospitalEmail: hospitalEmail || mockLetterhead.hospitalEmail,
       hospitalPhone: hospitalPhone || mockLetterhead.hospitalPhone,
+      alamatSurat: alamatSurat || mockLetterhead.alamatSurat,
       logoLeft: logoLeft || mockLetterhead.logoLeft,
       logoRight: logoRight || mockLetterhead.logoRight,
     });
@@ -54,7 +55,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { pemda, hospitalName, hospitalAddress, hospitalEmail, hospitalPhone, logoLeft, logoRight } = body;
+    const { pemda, hospitalName, hospitalAddress, hospitalEmail, hospitalPhone, alamatSurat, logoLeft, logoRight } = body;
+
+    const cleanAlamatSurat =
+      typeof alamatSurat === "string" && alamatSurat.trim() !== ""
+        ? alamatSurat.trim().slice(0, 255)
+        : null;
 
     // Multi-tenant: simpan kop surat milik akun login
     const tenantId = await getEffectiveTenantId(user);
@@ -74,6 +80,7 @@ export async function POST(request: NextRequest) {
           hospitalAddress: hospitalAddress || null,
           hospitalEmail: hospitalEmail || null,
           hospitalPhone: hospitalPhone || null,
+          alamatSurat: cleanAlamatSurat,
           logoLeft: logoLeft || null,
           logoRight: logoRight || null,
           updatedAt: new Date(),
@@ -89,6 +96,7 @@ export async function POST(request: NextRequest) {
           hospitalAddress: hospitalAddress || null,
           hospitalEmail: hospitalEmail || null,
           hospitalPhone: hospitalPhone || null,
+          alamatSurat: cleanAlamatSurat,
           logoLeft: logoLeft || null,
           logoRight: logoRight || null,
           tenantId,

@@ -115,6 +115,8 @@ export async function PUT(
         referenceMin: body.referenceMin || null,
         referenceMax: body.referenceMax || null,
         referenceText: body.referenceText || null,
+        criticalMin: body.criticalMin || null,
+        criticalMax: body.criticalMax || null,
         price: body.price || "0",
         turnaroundMinutes: tatMinutes,
         // Legacy column: only fill when minutes map cleanly to whole hours
