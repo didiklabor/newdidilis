@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
@@ -70,6 +70,12 @@ interface PaPatient {
   examinationType: string | null;
   diagnosis: string | null;
   createdAt: string;
+}
+
+interface PaSearchHit {
+  source: "pa" | "lab";
+  paPatient?: PaPatient;
+  labPatient?: Patient;
 }
 
 // Jenis pemeriksaan PA standar + opsi "Lainnya" untuk input bebas
@@ -144,8 +150,20 @@ export default function PatientsPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
 
+  // ===== Pencarian pasien & cek No. RM (modal Pendaftaran Pasien & Permintaan Lab) =====
+  const [labSearchQuery, setLabSearchQuery] = useState("");
+  const [labSearchResults, setLabSearchResults] = useState<Patient[]>([]);
+  const [labSearching, setLabSearching] = useState(false);
+  const [labSearchOpen, setLabSearchOpen] = useState(false);
+  const [rmFound, setRmFound] = useState<Patient | null>(null);
+  const selectedExistingRef = useRef<Patient | null>(null);
+  const dismissedRmRef = useRef<string | null>(null);
+  const labFillingRef = useRef(false);
+
   // Tab aktif: "lab" = data pasien lab (default), "pa" = Tambah Pasien PA
   const [activeTab, setActiveTab] = useState<"lab" | "pa">("lab");
+  // Modal "Input Pasien PA" — dibuka dari tombol header saat tab PA aktif
+  const [paModalOpen, setPaModalOpen] = useState(false);
 
   // Master data Poli & Status Pembayaran (dikelola di menu Dokter Pengirim)
   const [polisOptions, setPolisOptions] = useState<PoliOption[]>([]);
@@ -222,6 +240,67 @@ export default function PatientsPage() {
     setPage(1);
   }, [debouncedSearch, genderFilter, paymentFilter, recentOnly]);
 
+  // Pencarian pasien terdaftar berdasarkan nama (hanya saat menambah pasien lab baru)
+  useEffect(() => {
+    if (!showModal || editing) return;
+    const q = labSearchQuery.trim();
+    if (q.length < 2) {
+      setLabSearchResults([]);
+      setLabSearchOpen(false);
+      return;
+    }
+    const t = setTimeout(async () => {
+      setLabSearching(true);
+      try {
+        const data = await apiGet<{ patients?: Patient[] }>(
+          `/api/patients?search=${encodeURIComponent(q)}&limit=8&page=1`,
+          15_000,
+          { bypassCache: true }
+        );
+        setLabSearchResults(data.patients || []);
+        setLabSearchOpen(true);
+      } catch {
+        setLabSearchResults([]);
+        setLabSearchOpen(true);
+      }
+      setLabSearching(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [labSearchQuery, showModal, editing]);
+
+  // Cek No. RM ganda saat pendaftaran: tawarkan pakai data pasien yang sudah ada atau RM baru
+  useEffect(() => {
+    if (!showModal || editing) return;
+    const rm = form.medicalRecordNo.trim();
+    if (!rm) {
+      setRmFound(null);
+      return;
+    }
+    if (labFillingRef.current) return;
+    if (dismissedRmRef.current === rm) return;
+    const t = setTimeout(async () => {
+      try {
+        const data = await apiGet<{ patients?: Patient[] }>(
+          `/api/patients?search=${encodeURIComponent(rm)}&limit=10&page=1`,
+          15_000,
+          { bypassCache: true }
+        );
+        const exact =
+          (data.patients || []).find(
+            (p) => (p.medicalRecordNo || "").toLowerCase() === rm.toLowerCase()
+          ) || null;
+        setRmFound(exact);
+        if (!exact && selectedExistingRef.current) {
+          // No. RM diganti menjadi nomor baru → kembali ke alur pasien baru
+          selectedExistingRef.current = null;
+        }
+      } catch {
+        setRmFound(null);
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [form.medicalRecordNo, showModal, editing]);
+
   // Helper function to calculate age from date of birth
   const handleDobChange = (dob: string) => {
     const autoAge = calculateAgeFromDob(dob);
@@ -230,6 +309,50 @@ export default function PatientsPage() {
       dateOfBirth: dob,
       age: autoAge,
     }));
+  };
+
+  // Isi kolom identitas pasien lab otomatis dari pasien terpilih (pencarian / cek RM)
+  const applyPatientToLabForm = (p: Patient) => {
+    labFillingRef.current = true;
+    const ps = p.paymentStatus || "UMUM";
+    const isCustom = !["BPJS", "UMUM"].includes(ps);
+    setForm((prev) => ({
+      ...prev,
+      medicalRecordNo: p.medicalRecordNo || prev.medicalRecordNo,
+      name: p.name || prev.name,
+      gender: p.gender || prev.gender,
+      dateOfBirth: p.dateOfBirth || prev.dateOfBirth,
+      age: p.age || (p.dateOfBirth ? calculateAgeFromDob(p.dateOfBirth) : prev.age),
+      phone: p.phone || prev.phone,
+      email: p.email || prev.email,
+      address: p.address || prev.address,
+      bloodType: p.bloodType || prev.bloodType,
+      insuranceNo: p.insuranceNo || prev.insuranceNo,
+      paymentStatus: isCustom ? "Jaminan Lainnya" : ps,
+      customPayment: isCustom ? ps : prev.customPayment,
+      doctorId: p.doctorId?.toString() || prev.doctorId,
+      room: p.room || prev.room,
+      diagnosis: p.diagnosis || prev.diagnosis,
+    }));
+    selectedExistingRef.current = p;
+    dismissedRmRef.current = (p.medicalRecordNo || "").trim();
+    setLabSearchOpen(false);
+    setLabSearchQuery("");
+    setRmFound(null);
+    setTimeout(() => {
+      labFillingRef.current = false;
+    }, 600);
+  };
+
+  const useExistingRmPatient = () => {
+    if (!rmFound) return;
+    applyPatientToLabForm(rmFound);
+  };
+
+  const useNewRm = () => {
+    dismissedRmRef.current = form.medicalRecordNo.trim();
+    selectedExistingRef.current = null;
+    setRmFound(null);
   };
 
   const openCreate = () => {
@@ -253,6 +376,13 @@ export default function PatientsPage() {
       room: "Poli Umum",
       diagnosis: "",
     });
+    setLabSearchQuery("");
+    setLabSearchResults([]);
+    setLabSearchOpen(false);
+    setRmFound(null);
+    selectedExistingRef.current = null;
+    dismissedRmRef.current = null;
+    labFillingRef.current = false;
     setShowModal(true);
   };
 
@@ -279,6 +409,13 @@ export default function PatientsPage() {
       room: p.room || "",
       diagnosis: p.diagnosis || "",
     });
+    setLabSearchQuery("");
+    setLabSearchResults([]);
+    setLabSearchOpen(false);
+    setRmFound(null);
+    selectedExistingRef.current = null;
+    dismissedRmRef.current = null;
+    labFillingRef.current = false;
     setShowModal(true);
   };
 
@@ -287,13 +424,27 @@ export default function PatientsPage() {
     setSaving(true);
 
     try {
-      const url = editing ? `/api/patients/${editing.id}` : "/api/patients";
-      const method = editing ? "PUT" : "POST";
-
       const submitData = {
         ...form,
         paymentStatus: form.paymentStatus === "Jaminan Lainnya" ? form.customPayment : form.paymentStatus,
       };
+
+      // Pasien yang sudah terdaftar dipilih (via pencarian nama / cek No. RM):
+      // perbarui identitas pasien tersebut lalu lanjutkan ke order pemeriksaan lab
+      if (!editing && selectedExistingRef.current) {
+        const existing = selectedExistingRef.current;
+        const data = await apiMutate<{ patient: Patient }>(
+          `/api/patients/${existing.id}`,
+          "PUT",
+          submitData
+        );
+        setShowModal(false);
+        window.location.href = `/dashboard/orders/new?patientId=${data?.patient?.id || existing.id}`;
+        return;
+      }
+
+      const url = editing ? `/api/patients/${editing.id}` : "/api/patients";
+      const method = editing ? "PUT" : "POST";
 
       const data = await apiMutate<{ patient: Patient }>(url, method, submitData);
 
@@ -338,17 +489,22 @@ export default function PatientsPage() {
           </p>
         </div>
         <button
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-colors shadow-sm"
+          onClick={() => (activeTab === "pa" ? setPaModalOpen(true) : openCreate())}
+          className={`inline-flex items-center gap-2 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-colors shadow-sm ${
+            activeTab === "pa" ? "bg-purple-600 hover:bg-purple-700" : "bg-blue-600 hover:bg-blue-700"
+          }`}
         >
-          ➕ Tambah Pasien Baru
+          {activeTab === "pa" ? "➕ Tambah Pasien baru PA" : "➕ Tambah Pasien Baru"}
         </button>
       </div>
 
       {/* Tab Bar: Data Pasien Lab | Tambah Pasien PA */}
       <div className="flex flex-wrap gap-2 mb-6 border-b border-gray-200">
         <button
-          onClick={() => setActiveTab("lab")}
+          onClick={() => {
+            setActiveTab("lab");
+            setPaModalOpen(false);
+          }}
           className={`px-4 py-2.5 text-sm font-medium rounded-t-lg border-b-2 transition-colors ${
             activeTab === "lab"
               ? "text-blue-700 border-blue-600 bg-blue-50/60"
@@ -358,7 +514,10 @@ export default function PatientsPage() {
           👥 Data Pasien Lab
         </button>
         <button
-          onClick={() => setActiveTab("pa")}
+          onClick={() => {
+            setActiveTab("pa");
+            setPaModalOpen(false);
+          }}
           className={`px-4 py-2.5 text-sm font-medium rounded-t-lg border-b-2 transition-colors ${
             activeTab === "pa"
               ? "text-purple-700 border-purple-600 bg-purple-50/60"
@@ -591,6 +750,8 @@ export default function PatientsPage() {
           polisOptions={polisOptions}
           paymentStatusOptions={paymentStatusOptions}
           doctors={doctors}
+          modalOpen={paModalOpen}
+          onModalOpenChange={setPaModalOpen}
         />
       )}
 
@@ -626,6 +787,56 @@ export default function PatientsPage() {
 
             {/* Modal Body Form */}
             <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
+              {/* Section 0: Cari Pasien Terdaftar (isi otomatis identitas) — hanya saat tambah pasien baru */}
+              {!editing && (
+                <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-100">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-blue-900 mb-2">
+                    🔍 Cari Pasien Berdasarkan Nama{" "}
+                    <span className="text-[10px] font-normal normal-case text-blue-700">
+                      (opsional — pilih untuk mengisi otomatis identitas pasien)
+                    </span>
+                  </h3>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">🔍</span>
+                    <input
+                      type="text"
+                      value={labSearchQuery}
+                      onChange={(e) => setLabSearchQuery(e.target.value)}
+                      placeholder="Ketik nama pasien yang sudah terdaftar..."
+                      className="w-full pl-10 pr-16 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+                    />
+                    {labSearching && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">Mencari…</span>
+                    )}
+                    {labSearchOpen && (
+                      <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
+                        {labSearchResults.length === 0 ? (
+                          <div className="px-4 py-3 text-xs text-gray-500">
+                            Tidak ada pasien ditemukan — lanjutkan input pasien baru.
+                          </div>
+                        ) : (
+                          labSearchResults.map((p) => (
+                            <button
+                              type="button"
+                              key={p.id}
+                              onClick={() => applyPatientToLabForm(p)}
+                              className="w-full text-left px-4 py-2.5 hover:bg-blue-50 border-b border-gray-100 last:border-b-0 transition-colors"
+                            >
+                              <div className="text-sm font-semibold text-gray-900">{p.name}</div>
+                              <div className="text-[11px] text-gray-500 mt-0.5">
+                                No. RM: <span className="font-mono">{p.medicalRecordNo}</span> ·{" "}
+                                {p.gender === "male" ? "L" : "P"} · {p.age || p.dateOfBirth || "-"}
+                                {p.room ? ` · ${p.room}` : ""}
+                              </div>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Section 1: Nomor Identitas & Registrasi Lab */}
               <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-100">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-blue-900 mb-3 flex items-center gap-1.5">
@@ -676,6 +887,37 @@ export default function PatientsPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Kotak pilihan ketika No. RM sudah terdaftar — hanya saat tambah pasien baru */}
+              {!editing && rmFound && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2">
+                  <p className="text-sm font-semibold text-amber-900">
+                    ⚠️ Pasien sudah terdaftar — No. RM{" "}
+                    <span className="font-mono">{rmFound.medicalRecordNo}</span> sudah ada di data pasien ({rmFound.name}
+                    {rmFound.age ? `, ${rmFound.age}` : ""}).
+                  </p>
+                  <p className="text-xs text-amber-800">
+                    Pilih: gunakan data pasien yang sudah terdaftar (identitas terisi otomatis), atau lanjutkan dengan
+                    No. RM baru.
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={useExistingRmPatient}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors"
+                    >
+                      ✅ Gunakan Data Pasien Ini
+                    </button>
+                    <button
+                      type="button"
+                      onClick={useNewRm}
+                      className="bg-white border border-amber-400 text-amber-800 hover:bg-amber-100 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors"
+                    >
+                      🆕 Lanjut dengan RM Baru
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Section 2: Data Pribadi Pasien */}
               <div>
@@ -988,10 +1230,14 @@ function PaPatientsSection({
   polisOptions,
   paymentStatusOptions,
   doctors,
+  modalOpen,
+  onModalOpenChange,
 }: {
   polisOptions: PoliOption[];
   paymentStatusOptions: PaymentStatusOption[];
   doctors: Doctor[];
+  modalOpen: boolean;
+  onModalOpenChange: (open: boolean) => void;
 }) {
   const [paForm, setPaForm] = useState({ ...EMPTY_PA_FORM });
   const [editingPa, setEditingPa] = useState<PaPatient | null>(null);
@@ -999,6 +1245,15 @@ function PaPatientsSection({
   const [paLoading, setPaLoading] = useState(true);
   const [paSaving, setPaSaving] = useState(false);
   const [paDeleting, setPaDeleting] = useState<number | null>(null);
+
+  // ===== Pencarian pasien & cek No. RM (modal Input Pasien PA) =====
+  const [paSearchQuery, setPaSearchQuery] = useState("");
+  const [paSearchResults, setPaSearchResults] = useState<PaSearchHit[]>([]);
+  const [paSearching, setPaSearching] = useState(false);
+  const [paSearchOpen, setPaSearchOpen] = useState(false);
+  const [paRmFound, setPaRmFound] = useState<PaSearchHit | null>(null);
+  const dismissedPaRmRef = useRef<string | null>(null);
+  const paFillingRef = useRef(false);
 
   const fetchPaPatients = useCallback(async () => {
     setPaLoading(true);
@@ -1017,9 +1272,162 @@ function PaPatientsSection({
     fetchPaPatients();
   }, [fetchPaPatients]);
 
+  // Pencarian pasien berdasarkan nama (data PA + data Lab) — hanya saat tambah pasien PA baru
+  useEffect(() => {
+    if (!modalOpen || editingPa) return;
+    const q = paSearchQuery.trim();
+    if (q.length < 2) {
+      setPaSearchResults([]);
+      setPaSearchOpen(false);
+      return;
+    }
+    const t = setTimeout(async () => {
+      setPaSearching(true);
+      const hits: PaSearchHit[] = [];
+      const ql = q.toLowerCase();
+      (paList || [])
+        .filter(
+          (p) =>
+            (p.name || "").toLowerCase().includes(ql) ||
+            (p.noRm || "").toLowerCase().includes(ql) ||
+            (p.noPa || "").toLowerCase().includes(ql)
+        )
+        .slice(0, 8)
+        .forEach((p) => hits.push({ source: "pa", paPatient: p }));
+      try {
+        const data = await apiGet<{ patients?: Patient[] }>(
+          `/api/patients?search=${encodeURIComponent(q)}&limit=8&page=1`,
+          15_000,
+          { bypassCache: true }
+        );
+        (data.patients || []).forEach((lp) => {
+          const dup = hits.some(
+            (h) =>
+              h.source === "pa" &&
+              h.paPatient &&
+              ((h.paPatient.noRm &&
+                lp.medicalRecordNo &&
+                h.paPatient.noRm.toLowerCase() === lp.medicalRecordNo.toLowerCase()) ||
+                (h.paPatient.name || "").toLowerCase() === (lp.name || "").toLowerCase())
+          );
+          if (!dup) hits.push({ source: "lab", labPatient: lp });
+        });
+      } catch {
+        // abaikan — cukup tampilkan hasil dari data PA
+      }
+      setPaSearchResults(hits.slice(0, 10));
+      setPaSearchOpen(true);
+      setPaSearching(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [paSearchQuery, modalOpen, editingPa, paList]);
+
+  // Cek No. RM ganda saat input pasien PA: tawarkan pakai data pasien yang sudah ada atau RM baru
+  useEffect(() => {
+    if (!modalOpen || editingPa) return;
+    const rm = paForm.noRm.trim();
+    if (!rm) {
+      setPaRmFound(null);
+      return;
+    }
+    if (paFillingRef.current) return;
+    if (dismissedPaRmRef.current === rm) return;
+    const t = setTimeout(async () => {
+      const ql = rm.toLowerCase();
+      const paHit = (paList || []).find((p) => (p.noRm || "").toLowerCase() === ql);
+      if (paHit) {
+        setPaRmFound({ source: "pa", paPatient: paHit });
+        return;
+      }
+      try {
+        const data = await apiGet<{ patients?: Patient[] }>(
+          `/api/patients?search=${encodeURIComponent(rm)}&limit=10&page=1`,
+          15_000,
+          { bypassCache: true }
+        );
+        const labHit =
+          (data.patients || []).find(
+            (p) => (p.medicalRecordNo || "").toLowerCase() === ql
+          ) || null;
+        setPaRmFound(labHit ? { source: "lab", labPatient: labHit } : null);
+      } catch {
+        setPaRmFound(null);
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [paForm.noRm, modalOpen, editingPa, paList]);
+
   const handlePaDobChange = (dob: string) => {
     const autoAge = calculateAgeFromDob(dob);
     setPaForm((prev) => ({ ...prev, dateOfBirth: dob, age: autoAge }));
+  };
+
+  // Reset semua state pencarian & cek RM pada form PA
+  const clearPaAux = () => {
+    setPaSearchQuery("");
+    setPaSearchResults([]);
+    setPaSearchOpen(false);
+    setPaRmFound(null);
+    dismissedPaRmRef.current = null;
+    paFillingRef.current = false;
+  };
+
+  // Isi kolom identitas pasien PA otomatis dari pasien terpilih (data PA atau data Lab)
+  const applyPaIdentity = (hit: PaSearchHit) => {
+    paFillingRef.current = true;
+    if (hit.source === "pa" && hit.paPatient) {
+      const p = hit.paPatient;
+      setPaForm((prev) => ({
+        ...prev,
+        noRm: p.noRm || prev.noRm,
+        name: p.name || prev.name,
+        gender: p.gender || prev.gender,
+        dateOfBirth: p.dateOfBirth || prev.dateOfBirth,
+        age: p.age || (p.dateOfBirth ? calculateAgeFromDob(p.dateOfBirth) : prev.age),
+        address: p.address || prev.address,
+        birthPlace: p.birthPlace || prev.birthPlace,
+        nik: p.nik || prev.nik,
+        phone: p.phone || prev.phone,
+      }));
+    } else if (hit.source === "lab" && hit.labPatient) {
+      const p = hit.labPatient;
+      setPaForm((prev) => ({
+        ...prev,
+        noRm: p.medicalRecordNo || prev.noRm,
+        name: p.name || prev.name,
+        gender: p.gender || prev.gender,
+        dateOfBirth: p.dateOfBirth || prev.dateOfBirth,
+        age: p.age || (p.dateOfBirth ? calculateAgeFromDob(p.dateOfBirth) : prev.age),
+        address: p.address || prev.address,
+        phone: p.phone || prev.phone,
+      }));
+    }
+    const filledRm = (hit.paPatient?.noRm || hit.labPatient?.medicalRecordNo || "").trim();
+    if (filledRm) dismissedPaRmRef.current = filledRm;
+    setPaSearchOpen(false);
+    setPaSearchQuery("");
+    setTimeout(() => {
+      paFillingRef.current = false;
+    }, 600);
+  };
+
+  const useExistingPaRm = () => {
+    if (!paRmFound) return;
+    applyPaIdentity(paRmFound);
+    setPaRmFound(null);
+  };
+
+  const useNewPaRm = () => {
+    dismissedPaRmRef.current = paForm.noRm.trim();
+    setPaRmFound(null);
+  };
+
+  // Buka modal "Input Pasien PA" untuk menambah pasien PA baru
+  const openPaCreate = () => {
+    setEditingPa(null);
+    setPaForm({ ...EMPTY_PA_FORM });
+    clearPaAux();
+    onModalOpenChange(true);
   };
 
   const openPaEdit = (p: PaPatient) => {
@@ -1052,14 +1460,24 @@ function PaPatientsSection({
       examinationTypeCustom: p.examinationType && !inExam ? p.examinationType : "",
       diagnosis: p.diagnosis || "",
     });
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    clearPaAux();
+    onModalOpenChange(true);
+  };
+
+  const clearPaFields = () => {
+    setPaForm({ ...EMPTY_PA_FORM });
+    clearPaAux();
   };
 
   const resetPaForm = () => {
     setEditingPa(null);
     setPaForm({ ...EMPTY_PA_FORM });
+    clearPaAux();
+    onModalOpenChange(false);
+  };
+
+  const closePaModal = () => {
+    onModalOpenChange(false);
   };
 
   const handlePaSubmit = async (e: React.FormEvent) => {
@@ -1119,278 +1537,23 @@ function PaPatientsSection({
 
   return (
     <div className="space-y-6">
-      {/* Form Tambah/Edit Data PA — layout mengikuti form "Tambah Data" Patologi Anatomik */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-        <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-purple-600 to-indigo-600 text-white">
-          <div>
-            <h2 className="text-base font-bold">{editingPa ? "✏️ Edit Data" : "➕ Tambah Data"}</h2>
-            <p className="text-xs text-purple-100 mt-0.5">
-              Data Pasien Patologi Anatomik (PA)
-            </p>
-          </div>
-          {editingPa && (
-            <button
-              type="button"
-              onClick={resetPaForm}
-              className="text-white/80 hover:text-white text-xs font-medium bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition-colors"
-            >
-              + Batal Edit
-            </button>
-          )}
-        </div>
-
-        <form onSubmit={handlePaSubmit} className="p-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>No. RM</label>
-              <input type="text" value={paForm.noRm} onChange={(e) => setPaForm({ ...paForm, noRm: e.target.value })} className={inputCls} placeholder="Nomor Rekam Medis" />
-            </div>
-            <div>
-              <label className={labelCls}>
-                No. PA <span className="text-[10px] text-purple-600 font-normal">(otomatis bila kosong)</span>
-              </label>
-              <input type="text" value={paForm.noPa} onChange={(e) => setPaForm({ ...paForm, noPa: e.target.value })} className={inputCls} placeholder="Nomor Patologi" />
-            </div>
-            <div>
-              <label className={labelCls}>Nama Pasien *</label>
-              <input type="text" value={paForm.name} onChange={(e) => setPaForm({ ...paForm, name: e.target.value })} className={inputCls} placeholder="Nama lengkap pasien" required />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Tgl Lahir</label>
-              <input type="date" value={paForm.dateOfBirth} onChange={(e) => handlePaDobChange(e.target.value)} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Umur</label>
-              <input type="text" value={paForm.age} onChange={(e) => setPaForm({ ...paForm, age: e.target.value })} className={inputCls + " bg-gray-50"} placeholder="Auto dari Tgl Lahir" />
-            </div>
-            <div>
-              <label className={labelCls}>JK</label>
-              <select value={paForm.gender} onChange={(e) => setPaForm({ ...paForm, gender: e.target.value })} className={inputCls}>
-                <option value="">- Pilih -</option>
-                <option value="male">Laki-laki</option>
-                <option value="female">Perempuan</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>Alamat</label>
-              <input type="text" value={paForm.address} onChange={(e) => setPaForm({ ...paForm, address: e.target.value })} className={inputCls} placeholder="Alamat pasien" />
-            </div>
-            <div>
-              <label className={labelCls}>Asal Ruangan</label>
-              <select
-                value={paForm.asalRuangan}
-                onChange={(e) => setPaForm({ ...paForm, asalRuangan: e.target.value })}
-                className={inputCls}
-              >
-                <option value="">- Pilih -</option>
-                {polisOptions.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-                <option value="__custom">Lainnya (ketik manual)</option>
-              </select>
-              {paForm.asalRuangan === "__custom" && (
-                <input
-                  type="text"
-                  value={paForm.asalRuanganCustom}
-                  onChange={(e) => setPaForm({ ...paForm, asalRuanganCustom: e.target.value })}
-                  className={inputCls + " mt-2"}
-                  placeholder="Ketik asal ruangan / poli"
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Tempat Lahir</label>
-              <input type="text" value={paForm.birthPlace} onChange={(e) => setPaForm({ ...paForm, birthPlace: e.target.value })} className={inputCls} placeholder="Kota kelahiran" />
-            </div>
-            <div>
-              <label className={labelCls}>NIK</label>
-              <input type="text" value={paForm.nik} onChange={(e) => setPaForm({ ...paForm, nik: e.target.value })} className={inputCls} placeholder="No. KTP" maxLength={16} />
-            </div>
-            <div>
-              <label className={labelCls}>No. Telp</label>
-              <input type="tel" value={paForm.phone} onChange={(e) => setPaForm({ ...paForm, phone: e.target.value })} className={inputCls} placeholder="No. telp/HP" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-2">
-              <label className={labelCls}>Lokasi Jaringan/Sampel</label>
-              <input
-                type="text"
-                value={paForm.sampleLocation}
-                onChange={(e) => setPaForm({ ...paForm, sampleLocation: e.target.value })}
-                className={inputCls}
-                placeholder="Lokasi pengambilan jaringan/sampel"
-              />
-            </div>
-            <div className="flex items-end gap-4 pb-1">
-              <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={paForm.malignant === true}
-                  onChange={() => setPaForm({ ...paForm, malignant: true })}
-                  className="w-4 h-4 accent-purple-600"
-                />
-                Ganas
-              </label>
-              <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={paForm.malignant === false}
-                  onChange={() => setPaForm({ ...paForm, malignant: false })}
-                  className="w-4 h-4 accent-purple-600"
-                />
-                Tidak Ganas
-              </label>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Tgl Terima</label>
-              <input type="date" value={paForm.receiveDate} onChange={(e) => setPaForm({ ...paForm, receiveDate: e.target.value })} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Tgl Jawab</label>
-              <input type="date" value={paForm.reportDate} onChange={(e) => setPaForm({ ...paForm, reportDate: e.target.value })} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Asal Rujukan</label>
-              <select
-                value={paForm.referralSource}
-                onChange={(e) => setPaForm({ ...paForm, referralSource: e.target.value })}
-                className={inputCls}
-              >
-                <option value="">- Pilih -</option>
-                {polisOptions.map((p) => (
-                  <option key={p.id} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-                <option value="__custom">Lainnya (ketik manual)</option>
-              </select>
-              {paForm.referralSource === "__custom" && (
-                <input
-                  type="text"
-                  value={paForm.referralSourceCustom}
-                  onChange={(e) => setPaForm({ ...paForm, referralSourceCustom: e.target.value })}
-                  className={inputCls + " mt-2"}
-                  placeholder="Ketik asal rujukan"
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Status Biaya</label>
-              <select value={paForm.paymentStatus} onChange={(e) => setPaForm({ ...paForm, paymentStatus: e.target.value })} className={inputCls}>
-                <option value="">- Pilih -</option>
-                {paymentStatusOptions.map((ps) => (
-                  <option key={ps.id} value={ps.name}>
-                    {ps.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>Dokter Pengirim</label>
-              <select value={paForm.doctorId} onChange={(e) => setPaForm({ ...paForm, doctorId: e.target.value })} className={inputCls}>
-                <option value="">- Pilih -</option>
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                    {d.specialization ? ` (${d.specialization})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>Jenis Pemeriksaan</label>
-              <select
-                value={paForm.examinationType}
-                onChange={(e) => setPaForm({ ...paForm, examinationType: e.target.value })}
-                className={inputCls}
-              >
-                <option value="">- Pilih -</option>
-                {PA_EXAM_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-                <option value="__custom">Lainnya (ketik manual)</option>
-              </select>
-              {paForm.examinationType === "__custom" && (
-                <input
-                  type="text"
-                  value={paForm.examinationTypeCustom}
-                  onChange={(e) => setPaForm({ ...paForm, examinationTypeCustom: e.target.value })}
-                  className={inputCls + " mt-2"}
-                  placeholder="Ketik jenis pemeriksaan"
-                />
-              )}
-            </div>
-          </div>
-
-          <div>
-            <label className={labelCls}>Diagnosis</label>
-            <textarea
-              value={paForm.diagnosis}
-              onChange={(e) => setPaForm({ ...paForm, diagnosis: e.target.value })}
-              rows={3}
-              className={inputCls + " resize-none"}
-              placeholder="Diagnosis / kesan klinik"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={resetPaForm}
-              className="px-5 py-2.5 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-100 transition-colors"
-            >
-              {editingPa ? "Batal" : "Reset"}
-            </button>
-            <button
-              type="submit"
-              disabled={paSaving}
-              className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 shadow-sm flex items-center gap-2"
-            >
-              {paSaving ? (
-                <>
-                  <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
-                  Menyimpan...
-                </>
-              ) : editingPa ? (
-                "💾 Simpan Perubahan"
-              ) : (
-                "💾 Simpan Data PA"
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-
       {/* Daftar Pasien PA tersimpan */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-        <div className="px-6 py-4 border-b border-gray-200 bg-gray-50">
-          <h3 className="font-semibold text-gray-900 text-sm">
-            🧬 Daftar Pasien PA ({paList.length})
-          </h3>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Data terpisah dari pasien lab rutin — hanya tampil untuk akun Anda
-          </p>
+        <div className="px-6 py-4 border-b border-gray-200 bg-gray-50 flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h3 className="font-semibold text-gray-900 text-sm">
+              🧬 Daftar Pasien PA ({paList.length})
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Data terpisah dari pasien lab rutin — hanya tampil untuk akun Anda
+            </p>
+          </div>
+          <button
+            onClick={openPaCreate}
+            className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm"
+          >
+            ➕ Tambah Pasien baru PA
+          </button>
         </div>
 
         {paLoading ? (
@@ -1402,7 +1565,15 @@ function PaPatientsSection({
           <div className="p-12 text-center">
             <p className="text-4xl mb-3">🔬</p>
             <h3 className="font-medium text-gray-900 mb-1">Belum Ada Data Pasien PA</h3>
-            <p className="text-gray-500 text-sm">Isi form "Tambah Data" di atas untuk menyimpan pasien PA</p>
+            <p className="text-gray-500 text-sm mb-4">
+              Klik tombol &quot;➕ Tambah Pasien baru PA&quot; untuk menginput pasien PA
+            </p>
+            <button
+              onClick={openPaCreate}
+              className="inline-flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              ➕ Tambah Pasien baru PA
+            </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1473,6 +1644,384 @@ function PaPatientsSection({
           </div>
         )}
       </div>
+
+      {/* ================= MODAL INPUT / EDIT PASIEN PA ================= */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          onClick={closePaModal}
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-t-2xl">
+              <div>
+                <h2 className="text-lg font-bold">
+                  {editingPa ? "✏️ Edit Data Pasien PA" : "➕ Input Pasien PA"}
+                </h2>
+                <p className="text-xs text-purple-100 mt-0.5">Data Pasien Patologi Anatomik (PA)</p>
+              </div>
+              <button
+                onClick={closePaModal}
+                className="text-white/80 hover:text-white text-2xl font-light leading-none"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body Form */}
+            <form onSubmit={handlePaSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+              {/* Section 0: Cari pasien berdasarkan nama — hanya saat tambah pasien PA baru */}
+              {!editingPa && (
+                <div className="bg-purple-50/60 p-4 rounded-xl border border-purple-100">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-purple-900 mb-2">
+                    🔍 Cari Pasien Berdasarkan Nama{" "}
+                    <span className="text-[10px] font-normal normal-case text-purple-700">
+                      (opsional — pilih untuk mengisi otomatis identitas pasien)
+                    </span>
+                  </h3>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">🔍</span>
+                    <input
+                      type="text"
+                      value={paSearchQuery}
+                      onChange={(e) => setPaSearchQuery(e.target.value)}
+                      placeholder="Ketik nama pasien (data PA atau data Lab)..."
+                      className="w-full pl-10 pr-16 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none bg-white"
+                    />
+                    {paSearching && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">Mencari…</span>
+                    )}
+                    {paSearchOpen && (
+                      <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
+                        {paSearchResults.length === 0 ? (
+                          <div className="px-4 py-3 text-xs text-gray-500">
+                            Tidak ada pasien ditemukan — lanjutkan input pasien baru.
+                          </div>
+                        ) : (
+                          paSearchResults.map((hit, idx) => {
+                            const nm = hit.source === "pa" ? hit.paPatient?.name : hit.labPatient?.name;
+                            const rm = hit.source === "pa" ? hit.paPatient?.noRm : hit.labPatient?.medicalRecordNo;
+                            const g = hit.source === "pa" ? hit.paPatient?.gender : hit.labPatient?.gender;
+                            const ag =
+                              hit.source === "pa"
+                                ? hit.paPatient?.age || hit.paPatient?.dateOfBirth
+                                : hit.labPatient?.age || hit.labPatient?.dateOfBirth;
+                            return (
+                              <button
+                                type="button"
+                                key={`${hit.source}-${hit.paPatient?.id ?? hit.labPatient?.id ?? idx}`}
+                                onClick={() => applyPaIdentity(hit)}
+                                className="w-full text-left px-4 py-2.5 hover:bg-purple-50 border-b border-gray-100 last:border-b-0 transition-colors"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                                      hit.source === "pa" ? "bg-purple-100 text-purple-700" : "bg-sky-100 text-sky-700"
+                                    }`}
+                                  >
+                                    {hit.source === "pa" ? "PA" : "Lab"}
+                                  </span>
+                                  <span className="text-sm font-semibold text-gray-900">{nm}</span>
+                                </div>
+                                <div className="text-[11px] text-gray-500 mt-0.5">
+                                  No. RM: <span className="font-mono">{rm || "-"}</span> ·{" "}
+                                  {g === "male" ? "L" : g === "female" ? "P" : "-"} · {ag || "-"}
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Kotak pilihan ketika No. RM sudah terdaftar — hanya saat tambah pasien PA baru */}
+              {!editingPa && paRmFound && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2">
+                  <p className="text-sm font-semibold text-amber-900">
+                    ⚠️ Pasien sudah terdaftar — No. RM{" "}
+                    <span className="font-mono">
+                      {(paRmFound.paPatient?.noRm || paRmFound.labPatient?.medicalRecordNo || "").trim()}
+                    </span>{" "}
+                    sudah ada di data {paRmFound.source === "pa" ? "pasien PA" : "pasien Lab"} (
+                    {paRmFound.paPatient?.name || paRmFound.labPatient?.name}
+                    {paRmFound.paPatient?.age || paRmFound.labPatient?.age
+                      ? `, ${paRmFound.paPatient?.age || paRmFound.labPatient?.age}`
+                      : ""}
+                    ).
+                  </p>
+                  <p className="text-xs text-amber-800">
+                    Pilih: gunakan data pasien yang sudah terdaftar (identitas terisi otomatis), atau lanjutkan dengan
+                    No. RM baru.
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={useExistingPaRm}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors"
+                    >
+                      ✅ Gunakan Data Pasien Ini
+                    </button>
+                    <button
+                      type="button"
+                      onClick={useNewPaRm}
+                      className="bg-white border border-amber-400 text-amber-800 hover:bg-amber-100 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors"
+                    >
+                      🆕 Lanjut dengan RM Baru
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className={labelCls}>No. RM</label>
+                  <input type="text" value={paForm.noRm} onChange={(e) => setPaForm({ ...paForm, noRm: e.target.value })} className={inputCls} placeholder="Nomor Rekam Medis" />
+                </div>
+                <div>
+                  <label className={labelCls}>
+                    No. PA <span className="text-[10px] text-purple-600 font-normal">(otomatis bila kosong)</span>
+                  </label>
+                  <input type="text" value={paForm.noPa} onChange={(e) => setPaForm({ ...paForm, noPa: e.target.value })} className={inputCls} placeholder="Nomor Patologi" />
+                </div>
+                <div>
+                  <label className={labelCls}>Nama Pasien *</label>
+                  <input type="text" value={paForm.name} onChange={(e) => setPaForm({ ...paForm, name: e.target.value })} className={inputCls} placeholder="Nama lengkap pasien" required />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className={labelCls}>Tgl Lahir</label>
+                  <input type="date" value={paForm.dateOfBirth} onChange={(e) => handlePaDobChange(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Umur</label>
+                  <input type="text" value={paForm.age} onChange={(e) => setPaForm({ ...paForm, age: e.target.value })} className={inputCls + " bg-gray-50"} placeholder="Auto dari Tgl Lahir" />
+                </div>
+                <div>
+                  <label className={labelCls}>JK</label>
+                  <select value={paForm.gender} onChange={(e) => setPaForm({ ...paForm, gender: e.target.value })} className={inputCls}>
+                    <option value="">- Pilih -</option>
+                    <option value="male">Laki-laki</option>
+                    <option value="female">Perempuan</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Alamat</label>
+                  <input type="text" value={paForm.address} onChange={(e) => setPaForm({ ...paForm, address: e.target.value })} className={inputCls} placeholder="Alamat pasien" />
+                </div>
+                <div>
+                  <label className={labelCls}>Asal Ruangan</label>
+                  <select
+                    value={paForm.asalRuangan}
+                    onChange={(e) => setPaForm({ ...paForm, asalRuangan: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="">- Pilih -</option>
+                    {polisOptions.map((p) => (
+                      <option key={p.id} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                    <option value="__custom">Lainnya (ketik manual)</option>
+                  </select>
+                  {paForm.asalRuangan === "__custom" && (
+                    <input
+                      type="text"
+                      value={paForm.asalRuanganCustom}
+                      onChange={(e) => setPaForm({ ...paForm, asalRuanganCustom: e.target.value })}
+                      className={inputCls + " mt-2"}
+                      placeholder="Ketik asal ruangan / poli"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className={labelCls}>Tempat Lahir</label>
+                  <input type="text" value={paForm.birthPlace} onChange={(e) => setPaForm({ ...paForm, birthPlace: e.target.value })} className={inputCls} placeholder="Kota kelahiran" />
+                </div>
+                <div>
+                  <label className={labelCls}>NIK</label>
+                  <input type="text" value={paForm.nik} onChange={(e) => setPaForm({ ...paForm, nik: e.target.value })} className={inputCls} placeholder="No. KTP" maxLength={16} />
+                </div>
+                <div>
+                  <label className={labelCls}>No. Telp</label>
+                  <input type="tel" value={paForm.phone} onChange={(e) => setPaForm({ ...paForm, phone: e.target.value })} className={inputCls} placeholder="No. telp/HP" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-2">
+                  <label className={labelCls}>Lokasi Jaringan/Sampel</label>
+                  <input
+                    type="text"
+                    value={paForm.sampleLocation}
+                    onChange={(e) => setPaForm({ ...paForm, sampleLocation: e.target.value })}
+                    className={inputCls}
+                    placeholder="Lokasi pengambilan jaringan/sampel"
+                  />
+                </div>
+                <div className="flex items-end gap-4 pb-1">
+                  <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={paForm.malignant === true}
+                      onChange={() => setPaForm({ ...paForm, malignant: true })}
+                      className="w-4 h-4 accent-purple-600"
+                    />
+                    Ganas
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={paForm.malignant === false}
+                      onChange={() => setPaForm({ ...paForm, malignant: false })}
+                      className="w-4 h-4 accent-purple-600"
+                    />
+                    Tidak Ganas
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className={labelCls}>Tgl Terima</label>
+                  <input type="date" value={paForm.receiveDate} onChange={(e) => setPaForm({ ...paForm, receiveDate: e.target.value })} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Tgl Jawab</label>
+                  <input type="date" value={paForm.reportDate} onChange={(e) => setPaForm({ ...paForm, reportDate: e.target.value })} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Asal Rujukan</label>
+                  <select
+                    value={paForm.referralSource}
+                    onChange={(e) => setPaForm({ ...paForm, referralSource: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="">- Pilih -</option>
+                    {polisOptions.map((p) => (
+                      <option key={p.id} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                    <option value="__custom">Lainnya (ketik manual)</option>
+                  </select>
+                  {paForm.referralSource === "__custom" && (
+                    <input
+                      type="text"
+                      value={paForm.referralSourceCustom}
+                      onChange={(e) => setPaForm({ ...paForm, referralSourceCustom: e.target.value })}
+                      className={inputCls + " mt-2"}
+                      placeholder="Ketik asal rujukan"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className={labelCls}>Status Biaya</label>
+                  <select value={paForm.paymentStatus} onChange={(e) => setPaForm({ ...paForm, paymentStatus: e.target.value })} className={inputCls}>
+                    <option value="">- Pilih -</option>
+                    {paymentStatusOptions.map((ps) => (
+                      <option key={ps.id} value={ps.name}>
+                        {ps.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Dokter Pengirim</label>
+                  <select value={paForm.doctorId} onChange={(e) => setPaForm({ ...paForm, doctorId: e.target.value })} className={inputCls}>
+                    <option value="">- Pilih -</option>
+                    {doctors.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                        {d.specialization ? ` (${d.specialization})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Jenis Pemeriksaan</label>
+                  <select
+                    value={paForm.examinationType}
+                    onChange={(e) => setPaForm({ ...paForm, examinationType: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="">- Pilih -</option>
+                    {PA_EXAM_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                    <option value="__custom">Lainnya (ketik manual)</option>
+                  </select>
+                  {paForm.examinationType === "__custom" && (
+                    <input
+                      type="text"
+                      value={paForm.examinationTypeCustom}
+                      onChange={(e) => setPaForm({ ...paForm, examinationTypeCustom: e.target.value })}
+                      className={inputCls + " mt-2"}
+                      placeholder="Ketik jenis pemeriksaan"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className={labelCls}>Diagnosis</label>
+                <textarea
+                  value={paForm.diagnosis}
+                  onChange={(e) => setPaForm({ ...paForm, diagnosis: e.target.value })}
+                  rows={3}
+                  className={inputCls + " resize-none"}
+                  placeholder="Diagnosis / kesan klinik"
+                />
+              </div>
+
+              {/* Footer Actions */}
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={editingPa ? resetPaForm : clearPaFields}
+                  className="px-5 py-2.5 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-100 transition-colors"
+                >
+                  {editingPa ? "Batal" : "Reset"}
+                </button>
+                <button
+                  type="submit"
+                  disabled={paSaving}
+                  className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 shadow-sm flex items-center gap-2"
+                >
+                  {paSaving ? (
+                    <>
+                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
+                      Menyimpan...
+                    </>
+                  ) : editingPa ? (
+                    "💾 Simpan Perubahan"
+                  ) : (
+                    "💾 Simpan Data PA"
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
