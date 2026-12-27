@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
 import { apiGet } from "@/lib/api-client";
+import { buildAtlmQrText, buildDoctorQrText } from "@/lib/pa-report";
 import OrderFilterBar from "@/components/OrderFilterBar";
 
 interface LetterheadSettings {
@@ -68,14 +69,24 @@ interface OrderItem {
   flag: string | null;
 }
 
+export interface LabQrAssets {
+  doctorDataUrl: string;
+  atlmDataUrl: string;
+  doctorName: string;
+  atlmName: string;
+  patientLine: string;
+}
+
 function LabResultDocument({
   order,
   items,
   letterhead,
+  qrAssets,
 }: {
   order: OrderDetail;
   items: OrderItem[];
   letterhead: LetterheadSettings | null;
+  qrAssets: LabQrAssets | null;
 }) {
   // Group items by category (preserve selection order, put routine blood at top)
   const groupedItems: Record<string, OrderItem[]> = {};
@@ -283,16 +294,37 @@ function LabResultDocument({
         );
       })}
 
-      {/* TANDA TANGAN */}
-      <div className="print-signature" style={{ marginTop: "40px", display: "flex", justifyContent: "flex-end" }}>
-        <div style={{ textAlign: "center", width: "240px" }}>
-          <div style={{ marginBottom: "55px", fontSize: "12px" }}>
-            {format(new Date(), "'Tanggal' dd MMMM yyyy", { locale: idLocale })}
-          </div>
-          <div style={{ borderTop: "1px solid #000", paddingTop: "5px", fontSize: "12px", fontWeight: 600 }}>
-            Penanggung Jawab Laboratorium
-          </div>
-        </div>
+      {/* TANDA TANGAN ELEKTRONIK (2 QR) */}
+      <div className="print-signature" style={{ marginTop: "36px", pageBreakInside: "avoid" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <tbody>
+            <tr>
+              <td style={{ width: "50%", textAlign: "center", verticalAlign: "top", padding: "0 8px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 600 }}>Penanggung Jawab</div>
+                {qrAssets?.doctorDataUrl ? (
+                  <img src={qrAssets.doctorDataUrl} alt="QR Penanggung Jawab" style={{ width: "96px", height: "96px", objectFit: "contain", marginTop: "10px" }} />
+                ) : (
+                  <div style={{ width: "96px", height: "96px", marginTop: "10px" }} />
+                )}
+                <div style={{ fontSize: "12px", fontWeight: 600, marginTop: "6px", lineHeight: 1.4 }}>
+                  {qrAssets?.doctorName || "-"}
+                </div>
+              </td>
+              <td style={{ width: "50%", textAlign: "center", verticalAlign: "top", padding: "0 8px" }}>
+                <div style={{ fontSize: "12px" }}>{qrAssets?.patientLine || "-"}</div>
+                <div style={{ fontSize: "12px", fontWeight: 600 }}>Petugas Laboratorium</div>
+                {qrAssets?.atlmDataUrl ? (
+                  <img src={qrAssets.atlmDataUrl} alt="QR Petugas Laboratorium" style={{ width: "96px", height: "96px", objectFit: "contain", marginTop: "10px" }} />
+                ) : (
+                  <div style={{ width: "96px", height: "96px", marginTop: "10px" }} />
+                )}
+                <div style={{ fontSize: "12px", fontWeight: 600, marginTop: "6px", lineHeight: 1.4 }}>
+                  {qrAssets?.atlmName || "-"}
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       {/* FOOTER KETERANGAN & CATATAN */}
@@ -324,9 +356,23 @@ function PrintContent() {
   const [statusFilter, setStatusFilter] = useState("");
   const [recentOnly, setRecentOnly] = useState(true);
 
+  // QR tanda tangan elektronik (Penanggung Jawab + Petugas Laboratorium yang login)
+  const [dokterPjKlinik, setDokterPjKlinik] = useState("");
+  const [atlmFullName, setAtlmFullName] = useState("");
+  const [qrAssets, setQrAssets] = useState<LabQrAssets | null>(null);
+
   useEffect(() => {
     apiGet<{ settings: LetterheadSettings | null }>("/api/settings/letterhead", 60_000)
       .then((lh) => setLetterhead(lh.settings))
+      .catch(() => {});
+    // Nama dokter penanggung jawab laboratorium klinik (menu Pengaturan)
+    apiGet<{ settings: { dokterPjKlinik?: string | null } | null }>("/api/settings", 60_000)
+      .then((d) => setDokterPjKlinik(String(d?.settings?.dokterPjKlinik || "")))
+      .catch(() => {});
+    // Nama lengkap dan gelar ATLM/petugas yang login
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAtlmFullName(String(d?.user?.fullNameTitle || d?.user?.name || "")))
       .catch(() => {});
   }, []);
 
@@ -367,8 +413,50 @@ function PrintContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handlePrint = () => {
-    window.print();
+  const regenerateQr = useCallback(async () => {
+    if (!order) return;
+    try {
+      const QRCode = (await import("qrcode")).default;
+      const printedAt = new Date();
+      const hospitalName = (letterhead?.hospitalName || "").trim();
+      const doctorName = (dokterPjKlinik || "").trim();
+      const atlmName = (atlmFullName || "").trim();
+      const patientLine = `${(order.patientName || "-").trim()}, ${format(printedAt, "dd MMMM yyyy", { locale: idLocale })}`;
+
+      const doctorText = buildDoctorQrText({
+        patientName: order.patientName || "-",
+        hospitalName,
+        doctorName,
+        noRm: order.patientMrn,
+        printedAt,
+      });
+      const atlmText = buildAtlmQrText({
+        patientName: order.patientName || "-",
+        hospitalName,
+        atlmName,
+        noRm: order.patientMrn,
+        printedAt,
+      });
+
+      const [doctorDataUrl, atlmDataUrl] = await Promise.all([
+        QRCode.toDataURL(doctorText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
+        QRCode.toDataURL(atlmText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
+      ]);
+      setQrAssets({ doctorDataUrl, atlmDataUrl, doctorName, atlmName, patientLine });
+    } catch (err) {
+      console.error("Gagal membuat QR:", err);
+    }
+  }, [order, letterhead, dokterPjKlinik, atlmFullName]);
+
+  // Buat QR otomatis setiap order hasil dimuat
+  useEffect(() => {
+    regenerateQr();
+  }, [regenerateQr]);
+
+  const handlePrint = async () => {
+    // Perbarui QR (waktu cetak & data terbaru) lalu cetak
+    await regenerateQr();
+    setTimeout(() => window.print(), 450);
   };
 
   return (
@@ -505,7 +593,7 @@ function PrintContent() {
                     className="bg-white mx-auto shadow-2xl rounded-sm"
                     style={{ width: "210mm", minHeight: "297mm", padding: "10mm" }}
                   >
-                    {order && <LabResultDocument order={order} items={items} letterhead={letterhead} />}
+                    {order && <LabResultDocument order={order} items={items} letterhead={letterhead} qrAssets={qrAssets} />}
                   </div>
                 </div>
               </div>
@@ -517,7 +605,7 @@ function PrintContent() {
       {/* PRINT AREA - Active during window.print() */}
       <div className="print-area">
         {order && items.length > 0 && (
-          <LabResultDocument order={order} items={items} letterhead={letterhead} />
+          <LabResultDocument order={order} items={items} letterhead={letterhead} qrAssets={qrAssets} />
         )}
       </div>
     </>

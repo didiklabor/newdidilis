@@ -13,6 +13,32 @@ async function buildUser(payload: { id: number; name: string; email: string; rol
     email: payload.email,
     role: payload.role,
   });
+
+  // Ambil nama lengkap dan gelar dari DB (untuk tanda tangan elektronik QR)
+  let fullNameTitle: string | null = null;
+  try {
+    const { isDbAvailable } = await import("@/db");
+    if (await isDbAvailable()) {
+      const { db } = await import("@/db");
+      const { users: usersTable } = await import("@/db/schema");
+      const { eq } = await import("drizzle-orm");
+      const rows = await db
+        .select({ fullNameTitle: usersTable.fullNameTitle, name: usersTable.name })
+        .from(usersTable)
+        .where(eq(usersTable.id, payload.id))
+        .limit(1);
+      if (rows[0]) {
+        fullNameTitle = rows[0].fullNameTitle || rows[0].name || null;
+      }
+    } else {
+      const { getMutableMockUsers } = await import("@/lib/mock-data");
+      const mu = (await getMutableMockUsers()).find((u) => u.id === payload.id);
+      fullNameTitle = mu?.fullNameTitle || mu?.name || null;
+    }
+  } catch {
+    fullNameTitle = null;
+  }
+
   return {
     id: payload.id,
     name: payload.name,
@@ -20,6 +46,7 @@ async function buildUser(payload: { id: number; name: string; email: string; rol
     role: payload.role,
     imgAccess,
     canAnalyze,
+    fullNameTitle: fullNameTitle || payload.name,
   };
 }
 

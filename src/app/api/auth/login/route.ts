@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
 
     if ("approved" in user && !(user as { approved: boolean }).approved) {
       return NextResponse.json(
-        { error: "Akun Anda belum disetujui oleh admin. Silakan tunggu persetujuan." },
+        { error: "Akun Anda belum disetujui oleh superadmin. Silakan tunggu persetujuan." },
         { status: 403 }
       );
     }

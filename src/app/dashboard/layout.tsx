@@ -35,6 +35,12 @@ export default function DashboardLayout({
   const router = useRouter();
   const [user, setUser] = useState<{ id: number; name: string; email: string; role: string } | null>(null);
   const [checking, setChecking] = useState(true);
+  const [appSettings, setAppSettings] = useState<{
+    autoLogoutMinutes?: number | null;
+    sidebarColor?: string | null;
+    sidebarFontSize?: number | null;
+    sidebarFontWeight?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem("lis_token");
@@ -84,9 +90,53 @@ export default function DashboardLayout({
         window.location.href = "/login";
       });
 
-    return () => clearTimeout(prefetchTimer);
+    // Muat pengaturan aplikasi (warna sidebar, font, auto logout) + ikuti pembaruan real-time
+    const loadAppSettings = () => {
+      fetch("/api/settings", { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setAppSettings(d?.settings || null))
+        .catch(() => {});
+    };
+    loadAppSettings();
+    window.addEventListener("app-settings-updated", loadAppSettings);
+
+    return () => {
+      clearTimeout(prefetchTimer);
+      window.removeEventListener("app-settings-updated", loadAppSettings);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ===== Auto logout ketika tidak ada aktivitas (durasi menit dari menu Pengaturan) =====
+  useEffect(() => {
+    const minutes = appSettings?.autoLogoutMinutes;
+    const ms = minutes && minutes > 0 ? minutes * 60_000 : null;
+    if (!ms) return;
+
+    let lastActivity = Date.now();
+    const events: (keyof WindowEventMap)[] = ["mousemove", "keydown", "click", "scroll", "touchstart", "mousedown"];
+    const markActivity = () => {
+      lastActivity = Date.now();
+    };
+    events.forEach((ev) => window.addEventListener(ev, markActivity, { passive: true }));
+
+    const interval = window.setInterval(() => {
+      if (Date.now() - lastActivity >= ms) {
+        window.clearInterval(interval);
+        events.forEach((ev) => window.removeEventListener(ev, markActivity));
+        fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+        localStorage.removeItem("lis_token");
+        localStorage.removeItem("viewAsUserId");
+        localStorage.removeItem("viewAsUserRole");
+        window.location.href = "/login?timeout=1";
+      }
+    }, 15_000);
+
+    return () => {
+      window.clearInterval(interval);
+      events.forEach((ev) => window.removeEventListener(ev, markActivity));
+    };
+  }, [appSettings?.autoLogoutMinutes]);
 
   if (checking) {
     return (
@@ -104,7 +154,7 @@ export default function DashboardLayout({
   return (
     <AuthProvider>
       <div className="flex h-screen overflow-hidden print:block print:h-auto print:overflow-visible">
-        <Sidebar user={user} />
+        <Sidebar user={user} appSettings={appSettings} />
         <main className="flex-1 overflow-y-auto bg-gray-50 print:overflow-visible">
           <div className="lg:hidden print:hidden h-14" />
           <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 px-4 py-2 flex justify-end items-center min-h-[44px] print:hidden">

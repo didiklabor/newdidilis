@@ -27,6 +27,7 @@ export interface MockUser {
   parentId: number | null;
   masaAktif: string | null;
   imgAccess: boolean;
+  fullNameTitle?: string | null;
 }
 
 export interface MockSubAccount {
@@ -499,6 +500,24 @@ export const mockTestPackages: MockTestPackage[] = [
     ],
   },
 ];
+
+export interface MockAppSettings {
+  dokterPjKlinik: string | null;
+  dokterPjPa: string | null;
+  autoLogoutMinutes: number | null;
+  sidebarColor: string | null;
+  sidebarFontSize: number | null;
+  sidebarFontWeight: string | null;
+}
+
+export const mockAppSettings: MockAppSettings = {
+  dokterPjKlinik: null,
+  dokterPjPa: null,
+  autoLogoutMinutes: null,
+  sidebarColor: null,
+  sidebarFontSize: null,
+  sidebarFontWeight: null,
+};
 
 export const mockLetterhead: MockLetterhead = {
   id: 1,

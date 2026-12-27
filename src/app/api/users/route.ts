@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
         parentId: u.parentId,
         masaAktif: u.masaAktif,
         imgAccess: u.imgAccess,
+        fullNameTitle: u.fullNameTitle || null,
         subAccountCount: subCount,
       };
     });
@@ -76,6 +77,7 @@ export async function GET(request: NextRequest) {
         parentId: usersTable.parentId,
         masaAktif: usersTable.masaAktif,
         imgAccess: usersTable.imgAccess,
+        fullNameTitle: usersTable.fullNameTitle,
       })
       .from(usersTable)
       .where(conditions);
@@ -116,7 +118,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { name, email, username, password, role, phone, masaAktif, imgAccess, tenantId } = body;
+    const { name, email, username, password, role, phone, masaAktif, imgAccess, tenantId, fullNameTitle } = body;
 
     if (!name || !email || !username || !password) {
       return NextResponse.json(
@@ -154,6 +156,7 @@ export async function POST(request: NextRequest) {
         parentId: null,
         masaAktif: masaAktif || null,
         imgAccess: imgAccess === true,
+        fullNameTitle: fullNameTitle ? String(fullNameTitle).trim() : null,
       };
 
       users.push(newUser);
@@ -203,6 +206,7 @@ export async function POST(request: NextRequest) {
       tenantId: tenantId ? parseInt(tenantId) : null,
       masaAktif: masaAktif || null,
       imgAccess: imgAccess === true,
+      fullNameTitle: fullNameTitle ? String(fullNameTitle).trim() : null,
     }).returning();
 
     return NextResponse.json({ user: newUser }, { status: 201 });

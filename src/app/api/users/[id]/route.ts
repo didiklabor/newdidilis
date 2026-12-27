@@ -36,6 +36,7 @@ export async function GET(
         parentId: found.parentId,
         masaAktif: found.masaAktif,
         imgAccess: found.imgAccess,
+        fullNameTitle: found.fullNameTitle || null,
       },
     });
   }
@@ -59,6 +60,7 @@ export async function GET(
         parentId: usersTable.parentId,
         masaAktif: usersTable.masaAktif,
         imgAccess: usersTable.imgAccess,
+        fullNameTitle: usersTable.fullNameTitle,
       })
       .from(usersTable)
       .where(eq(usersTable.id, userId))
@@ -89,7 +91,7 @@ export async function PUT(
 
   try {
     const body = await request.json();
-    const { name, email, username, password, role, phone, active, approved, masaAktif, imgAccess, tenantId } = body;
+    const { name, email, username, password, role, phone, active, approved, masaAktif, imgAccess, tenantId, fullNameTitle } = body;
 
     if (!(await isDbAvailable())) {
       const users = await getMutableMockUsers();
@@ -122,6 +124,7 @@ export async function PUT(
       if (masaAktif !== undefined) users[idx].masaAktif = masaAktif || null;
       if (imgAccess !== undefined) users[idx].imgAccess = imgAccess;
       if (tenantId !== undefined) users[idx].tenantId = tenantId ? parseInt(tenantId) : null;
+      if (fullNameTitle !== undefined) users[idx].fullNameTitle = fullNameTitle ? String(fullNameTitle).trim() : null;
       if (password) users[idx].passwordHash = await bcrypt.hash(password, 10);
 
       return NextResponse.json({
@@ -137,6 +140,7 @@ export async function PUT(
           tenantId: users[idx].tenantId,
           masaAktif: users[idx].masaAktif,
           imgAccess: users[idx].imgAccess,
+          fullNameTitle: users[idx].fullNameTitle || null,
         },
       });
     }
@@ -156,6 +160,7 @@ export async function PUT(
     if (masaAktif !== undefined) updateData.masaAktif = masaAktif || null;
     if (imgAccess !== undefined) updateData.imgAccess = imgAccess;
     if (tenantId !== undefined) updateData.tenantId = tenantId ? parseInt(tenantId) : null;
+    if (fullNameTitle !== undefined) updateData.fullNameTitle = fullNameTitle ? String(fullNameTitle).trim() : null;
     if (password) updateData.passwordHash = await bcrypt.hash(password, 10);
     updateData.updatedAt = new Date();
 

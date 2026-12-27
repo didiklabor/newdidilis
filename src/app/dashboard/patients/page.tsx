@@ -9,7 +9,10 @@ import {
   PA_TEMPLATES,
   printPaReport,
   exportPaReportPdf,
+  buildAtlmQrText,
+  buildDoctorQrText,
   type PaLetterhead,
+  type PaQrAssets,
 } from "@/lib/pa-report";
 
 interface Patient {
@@ -1282,6 +1285,14 @@ function PaPatientsSection({
   const [paPdfPreparing, setPaPdfPreparing] = useState<number | null>(null);
   const [paExporting, setPaExporting] = useState(false);
 
+  // Pengaturan penanggung jawab lab + nama lengkap ATLM yang login (untuk QR tanda tangan elektronik)
+  const [dokterPjPa, setDokterPjPa] = useState("");
+  const [dokterPjKlinik, setDokterPjKlinik] = useState("");
+  const [atlmFullName, setAtlmFullName] = useState("");
+  // Dialog pilihan mode cetak/PDF: lengkap (dengan identitas tambahan) atau tanpa identitas tambahan
+  const [paPrintChoice, setPaPrintChoice] = useState<{ p: PaPatient; mode: "print" | "pdf" } | null>(null);
+  const [paChoicePreparing, setPaChoicePreparing] = useState(false);
+
   // Filter Daftar Pasien PA
   const [paSearch, setPaSearch] = useState("");
   const [paDateField, setPaDateField] = useState<"receiveDate" | "reportDate" | "createdAt">("receiveDate");
@@ -1298,6 +1309,20 @@ function PaPatientsSection({
     apiGet<{ settings: PaLetterhead | null }>("/api/settings/letterhead", 60_000)
       .then((d) => setLetterhead(d.settings))
       .catch(() => setLetterhead(null));
+
+    // Pengaturan penanggung jawab (untuk QR) — fleksibel terhadap skema yang belum dimigrasi
+    apiGet<Record<string, unknown>>("/api/settings", 60_000)
+      .then((d) => {
+        const s = (d?.settings || {}) as Record<string, unknown>;
+        setDokterPjPa(String(s["dokterPjPa"] || ""));
+        setDokterPjKlinik(String(s["dokterPjKlinik"] || ""));
+      })
+      .catch(() => {});
+    // Nama lengkap dan gelar ATLM/petugas yang login (untuk QR Petugas Laboratorium)
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAtlmFullName(String(d?.user?.fullNameTitle || d?.user?.name || "")))
+      .catch(() => {});
   }, []);
 
   const fetchPaPatients = useCallback(async () => {
@@ -1657,21 +1682,67 @@ function PaPatientsSection({
     });
   }, [paList, paSearch, paDateField, paDateFrom, paDateTo, paRoomFilter, paReferralFilter, paPaymentFilter, paDoctorFilter, paExamFilter, paMalignantFilter]);
 
-  const handlePaPrint = (p: PaPatient) => {
-    const ok = printPaReport(p, letterhead);
-    if (!ok) alert("Tidak dapat membuka jendela cetak. Periksa pengaturan popup browser Anda.");
+  /** Bangun aset QR tanda tangan elektronik (Penanggung Jawab + Petugas Laboratorium) */
+  const buildPaQrAssets = async (p: PaPatient): Promise<PaQrAssets | null> => {
+    try {
+      const QRCode = (await import("qrcode")).default;
+      const printedAt = new Date();
+      const hospitalName = (letterhead?.hospitalName || "").trim();
+      const doctorName = (dokterPjPa || dokterPjKlinik || "").trim();
+      const atlmName = (atlmFullName || "").trim();
+      const patientLine = `${(p.name || "-").trim()}, ${format(printedAt, "dd MMMM yyyy", { locale: idLocale })}`;
+
+      const doctorText = buildDoctorQrText({
+        patientName: p.name || "-",
+        hospitalName,
+        doctorName,
+        noRm: p.noRm,
+        printedAt,
+      });
+      const atlmText = buildAtlmQrText({
+        patientName: p.name || "-",
+        hospitalName,
+        atlmName,
+        noRm: p.noRm,
+        printedAt,
+      });
+
+      const [doctorDataUrl, atlmDataUrl] = await Promise.all([
+        QRCode.toDataURL(doctorText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
+        QRCode.toDataURL(atlmText, { width: 320, margin: 1, errorCorrectionLevel: "M" }),
+      ]);
+
+      return { doctorDataUrl, atlmDataUrl, doctorName, atlmName, patientLine };
+    } catch (err) {
+      console.error("Gagal membuat QR:", err);
+      return null;
+    }
   };
 
-  const handlePaPdf = async (p: PaPatient) => {
-    setPaPdfPreparing(p.id);
+  /** Jalankan cetak/PDF sesuai pilihan user: lengkap (dengan identitas tambahan) atau tanpa */
+  const runPaPrintChoice = async (includeExtra: boolean) => {
+    if (!paPrintChoice) return;
+    const { p, mode } = paPrintChoice;
+    setPaChoicePreparing(true);
     try {
-      const stamp = p.noPa ? p.noPa.replace(/[^\w-]+/g, "_") : `ID-${p.id}`;
-      await exportPaReportPdf(p, letterhead, `Hasil-PA-${stamp}-${format(new Date(), "yyyyMMdd")}.pdf`);
+      const qr = await buildPaQrAssets(p);
+      const opts = { includeExtraIdentity: includeExtra, qr };
+      if (mode === "print") {
+        const ok = printPaReport(p, letterhead, opts);
+        if (!ok) alert("Tidak dapat membuka jendela cetak. Periksa pengaturan popup browser Anda.");
+      } else {
+        setPaPdfPreparing(p.id);
+        const stamp = p.noPa ? p.noPa.replace(/[^\w-]+/g, "_") : `ID-${p.id}`;
+        await exportPaReportPdf(p, letterhead, `Hasil-PA-${stamp}-${format(new Date(), "yyyyMMdd")}.pdf`, opts);
+        setPaPdfPreparing(null);
+      }
     } catch (err: any) {
       console.error(err);
-      alert("Gagal membuat PDF: " + (err?.message || "kesalahan tidak diketahui"));
+      if (mode === "pdf") alert("Gagal membuat PDF: " + (err?.message || "kesalahan tidak diketahui"));
+      setPaPdfPreparing(null);
     }
-    setPaPdfPreparing(null);
+    setPaChoicePreparing(false);
+    setPaPrintChoice(null);
   };
 
   const handlePaExportExcel = async () => {
@@ -1974,14 +2045,14 @@ function PaPatientsSection({
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <button
-                        onClick={() => handlePaPrint(p)}
+                        onClick={() => setPaPrintChoice({ p, mode: "print" })}
                         className="text-gray-600 hover:text-blue-700 text-xs font-medium mr-2"
                         title="Cetak laporan PA formal dengan kop surat"
                       >
                         🖨️ Cetak
                       </button>
                       <button
-                        onClick={() => handlePaPdf(p)}
+                        onClick={() => setPaPrintChoice({ p, mode: "pdf" })}
                         disabled={paPdfPreparing === p.id}
                         className="text-red-600 hover:text-red-700 text-xs font-medium mr-2 disabled:opacity-50"
                         title="Unduh laporan PA sebagai PDF"
@@ -2475,6 +2546,78 @@ function PaPatientsSection({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= DIALOG PILIHAN MODE CETAK / PDF ================= */}
+      {paPrintChoice && (
+        <div
+          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          onClick={() => !paChoicePreparing && setPaPrintChoice(null)}
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-md shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-t-2xl">
+              <div>
+                <h2 className="text-base font-bold">
+                  {paPrintChoice.mode === "print" ? "🖨️ Cetak Laporan PA" : "📄 Unduh PDF Laporan PA"}
+                </h2>
+                <p className="text-xs text-purple-100 mt-0.5">
+                  {paPrintChoice.p.name}
+                  {paPrintChoice.p.noPa ? ` (${paPrintChoice.p.noPa})` : ""}
+                </p>
+              </div>
+              <button
+                onClick={() => setPaPrintChoice(null)}
+                className="text-white/80 hover:text-white text-2xl font-light leading-none"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="p-6 space-y-3">
+              <p className="text-sm text-gray-600">
+                Pilih mode cetak/PDF yang diinginkan:
+              </p>
+
+              <button
+                type="button"
+                disabled={paChoicePreparing}
+                onClick={() => runPaPrintChoice(true)}
+                className="w-full text-left bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl p-4 transition-colors disabled:opacity-50"
+              >
+                <div className="text-sm font-semibold text-purple-900">
+                  ✅ Cetak/PDF Lengkap
+                </div>
+                <div className="text-xs text-purple-700 mt-1">
+                  Semua identitas ditampilkan lengkap dengan identitas tambahan: Tempat Lahir, NIK, No. Telp, Lokasi Jaringan/Sampel, dan ceklis Ganas/Tidak Ganas.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={paChoicePreparing}
+                onClick={() => runPaPrintChoice(false)}
+                className="w-full text-left bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-xl p-4 transition-colors disabled:opacity-50"
+              >
+                <div className="text-sm font-semibold text-gray-900">
+                  📄 Cetak/PDF Tanpa Identitas Tambahan
+                </div>
+                <div className="text-xs text-gray-600 mt-1">
+                  Hanya identitas utama — tanpa Tempat Lahir, NIK, No. Telp, Lokasi Jaringan/Sampel, dan Sifat Tumor.
+                </div>
+              </button>
+
+              {paChoicePreparing && (
+                <div className="flex items-center justify-center gap-2 text-xs text-gray-500 pt-1">
+                  <div className="animate-spin h-3.5 w-3.5 border-2 border-purple-500 border-t-transparent rounded-full" />
+                  Menyiapkan dokumen & QR tanda tangan...
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

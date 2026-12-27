@@ -5,6 +5,7 @@ import Link from "next/link";
 
 export default function RegisterPage() {
   const [name, setName] = useState("");
+  const [fullNameTitle, setFullNameTitle] = useState("");
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -25,6 +26,7 @@ export default function RegisterPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
+          fullNameTitle: fullNameTitle.trim() || undefined,
           email: email.trim(),
           username: username.trim(),
           password,
@@ -94,10 +96,10 @@ export default function RegisterPage() {
               </div>
               <h3 className="text-lg font-bold text-emerald-800 mb-2">Pendaftaran Berhasil!</h3>
               <p className="text-emerald-700 text-sm mb-4">
-                Akun Anda telah berhasil didaftarkan dan <strong>menunggu persetujuan admin</strong>.
+                Akun Anda telah berhasil didaftarkan dan <strong>menunggu persetujuan superadmin</strong>.
               </p>
               <p className="text-emerald-600 text-xs mb-6">
-                Admin akan memverifikasi akun Anda. Setelah disetujui, Anda dapat masuk menggunakan email atau username yang telah didaftarkan.
+                Superadmin akan memverifikasi akun Anda. Setelah disetujui, Anda dapat masuk menggunakan email atau username yang telah didaftarkan.
               </p>
               <Link
                 href="/login"
@@ -109,10 +111,18 @@ export default function RegisterPage() {
           ) : (
           <form onSubmit={onSubmit}>
             <div className="mb-4">
-              <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1.5">Nama Lengkap *</label>
+              <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1.5">Nama Laboratorium *</label>
               <input id="name" type="text" value={name} onChange={(e) => setName(e.target.value)}
-                placeholder="Nama lengkap Anda"
+                placeholder="Nama laboratorium / institusi"
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all bg-white" required />
+            </div>
+
+            <div className="mb-4">
+              <label htmlFor="fullNameTitle" className="block text-sm font-medium text-gray-700 mb-1.5">Nama lengkap dan gelar</label>
+              <input id="fullNameTitle" type="text" value={fullNameTitle} onChange={(e) => setFullNameTitle(e.target.value)}
+                placeholder="cth: Ana Nurjanah, S.Tr.Kes"
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all bg-white" />
+              <p className="text-[11px] text-gray-400 mt-1">Nama ini digunakan untuk tanda tangan elektronik (QR) pada hasil cetak/PDF.</p>
             </div>
 
             <div className="mb-4">

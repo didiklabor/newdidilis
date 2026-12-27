@@ -9,6 +9,7 @@ interface User {
   id: number;
   username: string;
   name: string;
+  fullNameTitle: string | null;
   email: string;
   role: string;
   phone: string | null;
@@ -168,7 +169,8 @@ export default function UsersPage() {
               <thead>
                 <tr className="bg-gray-50 border-b border-gray-200">
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">Username</th>
-                  <th className="text-left py-3 px-4 text-gray-500 font-medium">Nama</th>
+                  <th className="text-left py-3 px-4 text-gray-500 font-medium">Nama Laboratorium</th>
+                  <th className="text-left py-3 px-4 text-gray-500 font-medium">Nama Lengkap dan Gelar</th>
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">Email</th>
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">Role</th>
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">Status</th>
@@ -184,6 +186,7 @@ export default function UsersPage() {
                   <tr key={user.id} className="border-b border-gray-50 hover:bg-gray-50/50">
                     <td className="py-3 px-4 font-medium text-gray-900">{user.username}</td>
                     <td className="py-3 px-4 text-gray-700">{user.name}</td>
+                    <td className="py-3 px-4 text-gray-700">{user.fullNameTitle || "-"}</td>
                     <td className="py-3 px-4 text-gray-500 text-xs">{user.email}</td>
                     <td className="py-3 px-4">
                       <span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium border ${roleBadgeColors[user.role] || "bg-gray-100 text-gray-700 border-gray-200"}`}>

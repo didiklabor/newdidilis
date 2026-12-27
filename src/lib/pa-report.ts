@@ -49,6 +49,64 @@ export interface PaReportData {
   createdAt?: string;
 }
 
+/** Aset tanda tangan elektronik (QR) untuk blok bawah laporan */
+export interface PaQrAssets {
+  /** Data URL QR penanggung jawab laboratorium */
+  doctorDataUrl: string;
+  /** Data URL QR ATLM / petugas laboratorium yang login */
+  atlmDataUrl: string;
+  /** Nama lengkap dan gelar penanggung jawab (tampil di bawah QR kiri) */
+  doctorName: string;
+  /** Nama lengkap dan gelar ATLM/petugas (tampil di bawah QR kanan) */
+  atlmName: string;
+  /** Baris atas kolom kanan: <Nama Pasien>, <tanggal cetak> */
+  patientLine: string;
+}
+
+export interface PaReportOptions {
+  /**
+   * true  = cetak/PDF lengkap (Tempat Lahir, NIK, No. Telp, Lokasi Jaringan/Sampel, Ganas/Tidak Ganas ikut tampil)
+   * false = cetak/PDF tanpa identitas tambahan
+   */
+  includeExtraIdentity?: boolean;
+  /** Blok QR tanda tangan elektronik (2 QR) — bila null/undefined blok QR dilewati */
+  qr?: PaQrAssets | null;
+}
+
+/** Isi teks QR ATLM/petugas lab (format tanda tangan elektronik RSUD) */
+export function buildAtlmQrText(o: {
+  patientName: string;
+  hospitalName: string;
+  atlmName: string;
+  noRm?: string | null;
+  printedAt?: Date;
+}): string {
+  const stamp = o.printedAt ? format(o.printedAt, "dd-MM-yyyy HH:mm:ss") : format(new Date(), "dd-MM-yyyy HH:mm:ss");
+  return [
+    `Hasil pasien ini (${o.patientName || "-"}), Dikeluarkan di ${o.hospitalName || "-"}`,
+    `Ditandatangani secara elektronik oleh ${o.atlmName || "-"}`,
+    o.noRm ? String(o.noRm) : "-",
+    stamp,
+  ].join("\n");
+}
+
+/** Isi teks QR dokter penanggung jawab laboratorium */
+export function buildDoctorQrText(o: {
+  patientName: string;
+  hospitalName: string;
+  doctorName: string;
+  noRm?: string | null;
+  printedAt?: Date;
+}): string {
+  const stamp = o.printedAt ? format(o.printedAt, "dd-MM-yyyy HH:mm:ss") : format(new Date(), "dd-MM-yyyy HH:mm:ss");
+  return [
+    `Hasil pasien ini (${o.patientName || "-"}), Dikeluarkan di ${o.hospitalName || "-"}`,
+    `Ditandatangani dan diverifikasi secara elektronik oleh ${o.doctorName || "-"}`,
+    o.noRm ? String(o.noRm) : "-",
+    stamp,
+  ].join("\n");
+}
+
 // Template laporan PA — urutan ceklis mengikuti screenshot "Pilih Template"
 export const PA_TEMPLATES = [
   { key: "makroskopis", label: "Makroskopis", placeholder: "Deskripsi makroskopis..." },
@@ -136,14 +194,13 @@ function kopHtml(lh: PaLetterhead | null): string {
   </div>`;
 }
 
-function titleHtml(p: PaReportData): string {
+function titleHtml(): string {
   return `<div data-block style="${PB_AVOID} padding-bottom:6px; text-align:center;">
     <div style="font-size:16px; font-weight:bold; text-decoration:underline; letter-spacing:1px;">HASIL PEMERIKSAAN PATOLOGI ANATOMI</div>
-    <div style="font-size:12px; margin-top:4px;">Nomor: <span style="font-weight:bold; font-family:'Courier New',monospace;">${dash(p.noPa)}</span></div>
   </div>`;
 }
 
-function identityHtml(p: PaReportData): string {
+function identityHtml(p: PaReportData, includeExtra: boolean): string {
   const tdL = "font-size:12px; padding:3px 0; vertical-align:top; width:150px; white-space:nowrap;";
   const tdC = "font-size:12px; padding:3px 0; vertical-align:top; width:10px;";
   const tdV = "font-size:12px; padding:3px 28px 3px 0; vertical-align:top;";
@@ -153,13 +210,15 @@ function identityHtml(p: PaReportData): string {
       ${l2 ? `<td style="${tdL}">${l2}</td><td style="${tdC}">:</td><td style="${tdV}">${v2}</td>` : "<td style=\"width:150px;\"></td><td></td><td></td>"}
     </tr>`;
 
+  // No. PA diletakkan tepat di bawah No. RM
   const rows = [
     row("No. RM", dash(p.noRm), "Tgl Lahir / Umur", `${fmtShort(p.dateOfBirth)} / ${dash(p.age)}`),
+    row("No. PA", dash(p.noPa), "", ""),
     row("Nama Pasien", `<b>${dash(p.name)}</b>`, "Jenis Kelamin", genderLabel(p.gender)),
-    row("Tempat Lahir", dash(p.birthPlace), "NIK", dash(p.nik)),
-    row("No. Telepon", dash(p.phone), "Alamat", dash(p.address)),
+    ...(includeExtra ? [row("Tempat Lahir", dash(p.birthPlace), "NIK", dash(p.nik))] : []),
     row("Asal Ruangan", dash(p.asalRuangan), "Asal Pasien (Rujukan)", dash(p.referralSource)),
-    row("Lokasi Jaringan/Sampel", dash(p.sampleLocation), "Sifat Tumor", malignantLabel(p.malignant)),
+    ...(includeExtra ? [row("No. Telepon", dash(p.phone), "Alamat", dash(p.address))] : [row("Alamat", dash(p.address), "", "")]),
+    ...(includeExtra ? [row("Lokasi Jaringan/Sampel", dash(p.sampleLocation), "Sifat Tumor", malignantLabel(p.malignant))] : []),
     row("Tgl Terima Specimen", fmtShort(p.receiveDate), "Tgl Jawab Hasil", fmtShort(p.reportDate)),
     row("Status Pembayaran", dash(p.paymentStatus), "Dokter Pengirim", dash(p.doctorName)),
     row("Jenis Pemeriksaan", dash(p.examinationType), "", ""),
@@ -197,13 +256,39 @@ function sectionBlocksHtml(key: PaTemplateKey, label: string, content: string): 
   return html;
 }
 
-function signatureHtml(p: PaReportData): string {
-  return `<div data-block style="${PB_AVOID} padding-top:30px; display:flex; justify-content:flex-end;">
-    <div style="text-align:center; width:260px;">
-      <div style="font-size:12px;">${format(new Date(), "dd MMMM yyyy", { locale: idLocale })}</div>
-      <div style="font-size:12px; margin-bottom:58px;">Dokter Patologi Anatomik,</div>
-      <div style="border-top:1px solid #000; padding-top:4px; font-size:12px; font-weight:600;">${p.doctorName && p.doctorName.trim() ? esc(p.doctorName.trim()) : "(.......................................)"}</div>
-    </div>
+function qrSignatureHtml(qr: PaQrAssets | null | undefined): string {
+  if (!qr) {
+    // Fallback: tanda tangan sederhana tanpa QR (bila aset QR belum siap)
+    return `<div data-block style="${PB_AVOID} padding-top:30px; display:flex; justify-content:flex-end;">
+      <div style="text-align:center; width:260px;">
+        <div style="font-size:12px;">${format(new Date(), "dd MMMM yyyy", { locale: idLocale })}</div>
+        <div style="font-size:12px; margin-bottom:58px;">Penanggung Jawab,</div>
+        <div style="border-top:1px solid #000; padding-top:4px; font-size:12px; font-weight:600;"></div>
+      </div>
+    </div>`;
+  }
+
+  const qrImg = (dataUrl: string) =>
+    dataUrl
+      ? `<img src="${dataUrl}" alt="QR Tanda Tangan Elektronik" style="width:96px; height:96px; object-fit:contain; margin-top:10px;" />`
+      : `<div style="width:96px; height:96px; margin-top:10px;"></div>`;
+
+  return `<div data-block style="${PB_AVOID} padding-top:26px;">
+    <table style="width:100%; border-collapse:collapse;">
+      <tbody><tr>
+        <td style="width:50%; text-align:center; vertical-align:top; padding:0 8px;">
+          <div style="font-size:12px; font-weight:600;">Penanggung Jawab</div>
+          ${qrImg(qr.doctorDataUrl)}
+          <div style="font-size:12px; font-weight:600; margin-top:6px; line-height:1.4;">${esc(qr.doctorName || "-")}</div>
+        </td>
+        <td style="width:50%; text-align:center; vertical-align:top; padding:0 8px;">
+          <div style="font-size:12px;">${esc(qr.patientLine)}</div>
+          <div style="font-size:12px; font-weight:600;">Petugas Laboratorium</div>
+          ${qrImg(qr.atlmDataUrl)}
+          <div style="font-size:12px; font-weight:600; margin-top:6px; line-height:1.4;">${esc(qr.atlmName || "-")}</div>
+        </td>
+      </tr></tbody>
+    </table>
   </div>`;
 }
 
@@ -221,9 +306,9 @@ function footerHtml(lh: PaLetterhead | null): string {
 }
 
 /** Susun isi dokumen (blok-blok ber-data-block, gaya inline agar identik saat cetak & PDF) */
-export function buildPaReportBodyHtml(p: PaReportData, lh: PaLetterhead | null): string {
+export function buildPaReportBodyHtml(p: PaReportData, lh: PaLetterhead | null, opts?: PaReportOptions): string {
   const data = p as unknown as Record<string, unknown>;
-  const parts: string[] = [kopHtml(lh), titleHtml(p), identityHtml(p)];
+  const parts: string[] = [kopHtml(lh), titleHtml(), identityHtml(p, opts?.includeExtraIdentity === true)];
 
   for (const key of REPORT_ORDER) {
     const tpl = PA_TEMPLATES.find((t) => t.key === key);
@@ -234,13 +319,13 @@ export function buildPaReportBodyHtml(p: PaReportData, lh: PaLetterhead | null):
     }
   }
 
-  parts.push(signatureHtml(p), footerHtml(lh));
+  parts.push(qrSignatureHtml(opts?.qr), footerHtml(lh));
   return parts.join("");
 }
 
 /** Dokumen lengkap untuk jendela cetak (A4, margin aman, auto-print) */
-export function buildPaPrintHtml(p: PaReportData, lh: PaLetterhead | null): string {
-  const body = buildPaReportBodyHtml(p, lh);
+export function buildPaPrintHtml(p: PaReportData, lh: PaLetterhead | null, opts?: PaReportOptions): string {
+  const body = buildPaReportBodyHtml(p, lh, opts);
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -267,8 +352,8 @@ ${body}
 }
 
 /** Cetak via jendela baru; fallback iframe tersembunyi bila popup diblokir */
-export function printPaReport(p: PaReportData, lh: PaLetterhead | null): boolean {
-  const html = buildPaPrintHtml(p, lh);
+export function printPaReport(p: PaReportData, lh: PaLetterhead | null, opts?: PaReportOptions): boolean {
+  const html = buildPaPrintHtml(p, lh, opts);
   try {
     const w = window.open("", "_blank");
     if (w) {
@@ -302,7 +387,8 @@ export function printPaReport(p: PaReportData, lh: PaLetterhead | null): boolean
 export async function exportPaReportPdf(
   p: PaReportData,
   lh: PaLetterhead | null,
-  filename: string
+  filename: string,
+  opts?: PaReportOptions
 ): Promise<void> {
   const [{ toPng }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
 
@@ -315,7 +401,7 @@ export async function exportPaReportPdf(
   holder.style.cssText = `position:fixed; left:-20000px; top:0; width:${PAGE_W}px; background:#ffffff; z-index:-1;`;
   const inner = document.createElement("div");
   inner.style.cssText = `width:${PAGE_W}px; box-sizing:border-box; padding:${M}px; background:#ffffff; font-family:Arial, Helvetica, sans-serif; color:#000;`;
-  inner.innerHTML = buildPaReportBodyHtml(p, lh);
+  inner.innerHTML = buildPaReportBodyHtml(p, lh, opts);
   holder.appendChild(inner);
   document.body.appendChild(holder);
 

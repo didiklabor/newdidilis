@@ -64,6 +64,8 @@ export const users = pgTable("users", {
   parentId: integer("parent_id"),
   masaAktif: varchar("masa_aktif", { length: 10 }),
   imgAccess: boolean("img_access").notNull().default(false),
+  // Nama lengkap beserta gelar (cth: Ana Nurjanah, S.Tr.Kes) — dipakai untuk tanda tangan elektronik QR
+  fullNameTitle: varchar("full_name_title", { length: 255 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -355,6 +357,22 @@ export const testPackageItems = pgTable(
     index("idx_test_package_items_test_id").on(table.testId),
   ]
 );
+
+// Pengaturan aplikasi (superadmin): dokter penanggung jawab, auto logout, tampilan sidebar
+export const appSettings = pgTable("app_settings", {
+  id: serial("id").primaryKey(),
+  dokterPjKlinik: varchar("dokter_pj_klinik", { length: 255 }),
+  dokterPjPa: varchar("dokter_pj_pa", { length: 255 }),
+  // Auto logout setelah tidak ada aktivitas (menit); 0/null = nonaktif
+  autoLogoutMinutes: integer("auto_logout_minutes"),
+  // Warna sidebar (hex, cth: #1e3a8a); null = default gradien biru
+  sidebarColor: varchar("sidebar_color", { length: 20 }),
+  // Ukuran font sidebar (px); null = default
+  sidebarFontSize: integer("sidebar_font_size"),
+  // Ketebalan font sidebar: normal | medium | semibold | bold
+  sidebarFontWeight: varchar("sidebar_font_weight", { length: 20 }),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
 
 // Letterhead settings (Kop Surat)
 export const letterheadSettings = pgTable("letterhead_settings", {

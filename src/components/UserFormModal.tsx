@@ -6,6 +6,7 @@ interface UserData {
   id?: number;
   username: string;
   name: string;
+  fullNameTitle?: string | null;
   email: string;
   role: string;
   phone: string;
@@ -44,6 +45,7 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
         id: user.id,
         username: user.username,
         name: user.name,
+        fullNameTitle: user.fullNameTitle || "",
         email: user.email,
         role: user.role,
         phone: user.phone || "",
@@ -56,6 +58,7 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
       setFormData({
         username: "",
         name: "",
+        fullNameTitle: "",
         email: "",
         role: "admin",
         phone: "",
@@ -96,6 +99,7 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
 
       const body: Record<string, unknown> = {
         name: formData.name,
+        fullNameTitle: formData.fullNameTitle || null,
         email: formData.email,
         username: formData.username,
         role: formData.role,
@@ -156,9 +160,17 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
           )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nama *</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Nama Laboratorium *</label>
             <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" required />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Nama lengkap dan gelar</label>
+            <input type="text" value={formData.fullNameTitle || ""} onChange={(e) => setFormData({ ...formData, fullNameTitle: e.target.value })}
+              placeholder="cth: Ana Nurjanah, S.Tr.Kes"
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+            <p className="text-[11px] text-gray-400 mt-1">Digunakan untuk tanda tangan elektronik (QR) pada hasil cetak/PDF.</p>
           </div>
 
           <div>

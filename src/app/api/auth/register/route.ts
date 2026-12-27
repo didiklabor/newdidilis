@@ -2,16 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDbAvailable } from "@/db";
 import { getMutableMockUsers } from "@/lib/mock-data";
 import bcrypt from "bcryptjs";
-import { SignJWT } from "jose";
-
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "lis-lab-secret-key-2024-very-secure"
-);
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { name, email, username, password, phone } = body;
+    const { name, email, username, password, phone, fullNameTitle } = body;
 
     if (!name || !email || !username || !password) {
       return NextResponse.json(
@@ -64,13 +59,14 @@ export async function POST(request: NextRequest) {
         parentId: null,
         masaAktif: null,
         imgAccess: false,
+        fullNameTitle: fullNameTitle ? String(fullNameTitle).trim() : null,
       };
 
       users.push(newUser);
 
       return NextResponse.json({
         success: true,
-        message: "Registrasi berhasil. Silakan tunggu persetujuan admin.",
+        message: "Registrasi berhasil. Akun Anda menunggu persetujuan superadmin.",
         user: {
           id: newUser.id,
           username: newUser.username,
@@ -100,6 +96,7 @@ export async function POST(request: NextRequest) {
 
     const hash = await bcrypt.hash(password, 10);
 
+    // Akun baru TIDAK bisa langsung login — harus disetujui superadmin terlebih dahulu
     const [newUser] = await db.insert(users).values({
       username: normalizedUsername,
       name,
@@ -108,40 +105,21 @@ export async function POST(request: NextRequest) {
       role: "admin",
       phone: phone || null,
       active: true,
+      approved: false,
       imgAccess: false,
+      fullNameTitle: fullNameTitle ? String(fullNameTitle).trim() : null,
     }).returning();
 
-    const token = await new SignJWT({
-      id: newUser.id,
-      name: newUser.name,
-      email: newUser.email,
-      role: newUser.role,
-    })
-      .setProtectedHeader({ alg: "HS256" })
-      .setExpirationTime("24h")
-      .sign(JWT_SECRET);
-
-    const response = NextResponse.json({
+    return NextResponse.json({
       success: true,
-      token,
+      message: "Registrasi berhasil. Akun Anda menunggu persetujuan superadmin.",
       user: {
         id: newUser.id,
         username: newUser.username,
         name: newUser.name,
         email: newUser.email,
-        role: newUser.role,
       },
     }, { status: 201 });
-
-    response.cookies.set("lis_token", token, {
-      httpOnly: true,
-      secure: false,
-      sameSite: "lax",
-      maxAge: 86400,
-      path: "/",
-    });
-
-    return response;
   } catch (error) {
     console.error("Register error:", error);
     return NextResponse.json(
