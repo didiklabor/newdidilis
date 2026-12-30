@@ -12,6 +12,7 @@ interface UserData {
   phone: string;
   masaAktif: string | null;
   imgAccess: boolean;
+  importAccess: boolean;
   tenantId: number | null;
   active: boolean;
 }
@@ -32,6 +33,7 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
     phone: "",
     masaAktif: null,
     imgAccess: false,
+    importAccess: false,
     tenantId: null,
     active: true,
   });
@@ -51,6 +53,7 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
         phone: user.phone || "",
         masaAktif: user.masaAktif || "",
         imgAccess: user.imgAccess,
+        importAccess: user.importAccess === true,
         tenantId: user.tenantId,
         active: user.active,
       });
@@ -64,6 +67,7 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
         phone: "",
         masaAktif: null,
         imgAccess: false,
+        importAccess: false,
         tenantId: null,
         active: true,
       });
@@ -106,6 +110,7 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
         phone: formData.phone || null,
         masaAktif: formData.masaAktif || null,
         imgAccess: formData.imgAccess,
+        importAccess: formData.importAccess,
         tenantId: formData.tenantId,
         active: formData.active,
       };
@@ -225,6 +230,19 @@ export default function UserFormModal({ isOpen, onClose, onSave, user }: UserFor
                   className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
                 <span className="text-sm font-medium text-gray-700">Akses Analisa</span>
               </label>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex items-end pb-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={formData.importAccess} onChange={(e) => setFormData({ ...formData, importAccess: e.target.checked })}
+                  className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500" />
+                <span className="text-sm font-medium text-gray-700">Akses Import</span>
+              </label>
+            </div>
+            <div className="flex items-end pb-1">
+              <p className="text-[11px] text-gray-400">Hak akses tombol "Import Data" pasien. Superadmin selalu memiliki akses ini.</p>
             </div>
           </div>
 

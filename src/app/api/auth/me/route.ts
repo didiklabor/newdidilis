@@ -7,7 +7,7 @@ const JWT_SECRET = new TextEncoder().encode(
 );
 
 async function buildUser(payload: { id: number; name: string; email: string; role: string }) {
-  const { canAnalyze, imgAccess } = await resolveAnalysisAccess({
+  const { canAnalyze, imgAccess, importAccess } = await resolveAnalysisAccess({
     id: payload.id,
     name: payload.name,
     email: payload.email,
@@ -45,6 +45,7 @@ async function buildUser(payload: { id: number; name: string; email: string; rol
     email: payload.email,
     role: payload.role,
     imgAccess,
+    importAccess,
     canAnalyze,
     fullNameTitle: fullNameTitle || payload.name,
   };

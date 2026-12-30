@@ -19,6 +19,7 @@ interface User {
   parentId: number | null;
   masaAktif: string | null;
   imgAccess: boolean;
+  importAccess: boolean;
   subAccountCount: number;
 }
 
@@ -177,6 +178,7 @@ export default function UsersPage() {
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">Persetujuan</th>
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">MasaAktif</th>
                   <th className="text-center py-3 px-4 text-gray-500 font-medium">Akses Analisa</th>
+                  <th className="text-center py-3 px-4 text-gray-500 font-medium">Akses Import</th>
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">Password</th>
                   <th className="text-left py-3 px-4 text-gray-500 font-medium">Aksi</th>
                 </tr>
@@ -214,6 +216,17 @@ export default function UsersPage() {
                     </td>
                     <td className="py-3 px-4 text-center">
                       {user.imgAccess ? (
+                        <svg className="w-5 h-5 text-green-600 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                        </svg>
+                      ) : (
+                        <svg className="w-5 h-5 text-gray-300 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+                        </svg>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-center">
+                      {user.importAccess ? (
                         <svg className="w-5 h-5 text-green-600 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
                         </svg>

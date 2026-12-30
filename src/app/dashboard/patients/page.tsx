@@ -1284,6 +1284,13 @@ function PaPatientsSection({
   const [paPdfPreparing, setPaPdfPreparing] = useState<number | null>(null);
   const [paExporting, setPaExporting] = useState(false);
 
+  // ===== Import Data Pasien PA (template hasil Export Excel) =====
+  const [paImporting, setPaImporting] = useState(false);
+  const paImportFileRef = useRef<HTMLInputElement>(null);
+  // Hak akses tombol Import Data: superadmin selalu bisa; akun lain hanya jika
+  // diberi hak akses "Akses Import" oleh superadmin (menu Users)
+  const [canImport, setCanImport] = useState(false);
+
   // Pengaturan penanggung jawab lab (untuk QR tanda tangan elektronik laporan PA)
   const [dokterPjPa, setDokterPjPa] = useState("");
   const [dokterPjKlinik, setDokterPjKlinik] = useState("");
@@ -1316,6 +1323,16 @@ function PaPatientsSection({
         setDokterPjKlinik(String(s["dokterPjKlinik"] || ""));
       })
       .catch(() => {});
+  }, []);
+
+  // Cek hak akses Import Data (superadmin atau akun yang diberi hak oleh superadmin)
+  useEffect(() => {
+    apiGet<{ user?: { role?: string; importAccess?: boolean } }>("/api/auth/me")
+      .then((d) => {
+        const u = d?.user;
+        setCanImport(u?.role === "superadmin" || u?.importAccess === true);
+      })
+      .catch(() => setCanImport(false));
   }, []);
 
   const fetchPaPatients = useCallback(async () => {
@@ -1787,6 +1804,71 @@ function PaPatientsSection({
     setPaExporting(false);
   };
 
+  /* ---------- Import Data Pasien PA — file Excel sesuai template hasil Export Excel ---------- */
+  const handlePaImportFile = async (file: File) => {
+    setPaImporting(true);
+    try {
+      const XLSX = await import("xlsx");
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      if (!ws) throw new Error("File Excel tidak memiliki sheet data");
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: "", raw: false });
+      if (rows.length === 0) {
+        alert("File tidak berisi baris data");
+        setPaImporting(false);
+        return;
+      }
+      // Validasi sederhana di sisi client: header harus cocok dengan template export
+      const keys = Object.keys(rows[0] || {}).map((k) => String(k).toLowerCase().trim());
+      if (!keys.includes("nama pasien")) {
+        alert(
+          'Format file tidak sesuai template export (kolom "Nama Pasien" tidak ditemukan).\nGunakan file hasil tombol "Export Excel" (Daftar-Pasien-PA).'
+        );
+        setPaImporting(false);
+        return;
+      }
+      const res = await apiMutate<{
+        imported: number;
+        skipped: number;
+        failed: number;
+        total: number;
+        errors: { row: number; reason: string }[];
+        skippedNoPa: string[];
+      }>("/api/pa-patients/import", "POST", { rows });
+
+      const lines = [
+        "Import selesai",
+        `• Data baru ditambahkan: ${res.imported}`,
+        `• Dilewati — No. PA sudah ada, tidak menimpa data lama: ${res.skipped}`,
+        `• Gagal: ${res.failed}`,
+      ];
+      if (res.skippedNoPa?.length) {
+        lines.push(`No. PA dilewati: ${res.skippedNoPa.join(", ")}`);
+      }
+      if (res.errors?.length) {
+        lines.push(
+          `Baris gagal: ${res.errors
+            .slice(0, 10)
+            .map((e) => `baris ${e.row} (${e.reason})`)
+            .join("; ")}${res.errors.length > 10 ? "; ..." : ""}`
+        );
+      }
+      alert(lines.join("\n"));
+      await fetchPaPatients();
+    } catch (err: any) {
+      console.error(err);
+      alert("Gagal import: " + (err?.message || "kesalahan tidak diketahui"));
+    }
+    setPaImporting(false);
+  };
+
+  const handlePaImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) handlePaImportFile(file);
+  };
+
   /* ---------- Ceklis Template PA (kolom input tampil sesuai pilihan) ---------- */
   const paTemplateChecked = (key: string) => paForm.paTemplates.includes(key);
   const togglePaTemplate = (key: string, checked: boolean) => {
@@ -1817,6 +1899,30 @@ function PaPatientsSection({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+          {canImport && (
+            <button
+              onClick={() => paImportFileRef.current?.click()}
+              disabled={paImporting}
+              className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm"
+              title="Import data pasien dari file Excel sesuai template hasil tombol Export Excel (data baru ditambahkan, tidak menimpa data yang sudah ada)"
+            >
+              {paImporting ? (
+                <>
+                  <div className="animate-spin h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full" />
+                  Mengimport...
+                </>
+              ) : (
+                "📥 Import Data"
+              )}
+            </button>
+          )}
+          <input
+            ref={paImportFileRef}
+            type="file"
+            accept=".xlsx,.xls"
+            className="hidden"
+            onChange={handlePaImportFileChange}
+          />
           <button
             onClick={handlePaExportExcel}
             disabled={paExporting || paFiltered.length === 0}

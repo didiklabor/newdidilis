@@ -65,6 +65,9 @@ export const users = pgTable("users", {
   parentId: integer("parent_id"),
   masaAktif: varchar("masa_aktif", { length: 10 }),
   imgAccess: boolean("img_access").notNull().default(false),
+  // Hak akses Import Data pasien (tombol Import pada menu Daftar Pasien PA) —
+  // diberikan oleh superadmin melalui menu Users; superadmin selalu memiliki akses
+  importAccess: boolean("import_access").notNull().default(false),
   // Nama lengkap beserta gelar (cth: Ana Nurjanah, S.Tr.Kes) — dipakai untuk tanda tangan elektronik QR
   fullNameTitle: varchar("full_name_title", { length: 255 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),

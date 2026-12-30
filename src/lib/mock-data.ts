@@ -27,6 +27,7 @@ export interface MockUser {
   parentId: number | null;
   masaAktif: string | null;
   imgAccess: boolean;
+  importAccess?: boolean;
   fullNameTitle?: string | null;
 }
 

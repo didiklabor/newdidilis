@@ -11,6 +11,7 @@
  *  - test_catalog.critical_tat_minutes             (TAT nilai kritis, menit)
  *  - lab_orders.printed_at                         (waktu cetak pertama — dasar TAT)
  *  - letterhead_settings.alamat_surat              (Alamat Surat menu Kop Surat)
+ *  - users.import_access                           (hak akses tombol Import Data)
  *  - tabel critical_value_reports                  (Laporan Nilai Kritis)
  */
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -43,6 +44,9 @@ async function runEnsure(db: AppDatabase): Promise<boolean> {
 
   // 2. Alamat Surat pada kop surat (per tenant, menu Kop Surat)
   await db.execute(sql`ALTER TABLE letterhead_settings ADD COLUMN IF NOT EXISTS alamat_surat varchar(255)`);
+
+  // 2b. Hak akses Import Data pada users (diberikan superadmin via menu Users)
+  await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS import_access boolean NOT NULL DEFAULT false`);
 
   // 3. Tabel Laporan Nilai Kritis
   await db.execute(sql`

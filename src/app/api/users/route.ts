@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
         parentId: u.parentId,
         masaAktif: u.masaAktif,
         imgAccess: u.imgAccess,
+        importAccess: u.importAccess === true,
         fullNameTitle: u.fullNameTitle || null,
         subAccountCount: subCount,
       };
@@ -77,6 +78,7 @@ export async function GET(request: NextRequest) {
         parentId: usersTable.parentId,
         masaAktif: usersTable.masaAktif,
         imgAccess: usersTable.imgAccess,
+        importAccess: usersTable.importAccess,
         fullNameTitle: usersTable.fullNameTitle,
       })
       .from(usersTable)
@@ -84,6 +86,7 @@ export async function GET(request: NextRequest) {
 
     const result = data.map((u) => ({
       ...u,
+      importAccess: u.importAccess === true,
       subAccountCount: 0,
     }));
 
@@ -104,6 +107,7 @@ export async function GET(request: NextRequest) {
         parentId: u.parentId,
         masaAktif: u.masaAktif,
         imgAccess: u.imgAccess,
+        importAccess: u.importAccess === true,
         subAccountCount: 0,
       })),
     });
@@ -118,7 +122,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { name, email, username, password, role, phone, masaAktif, imgAccess, tenantId, fullNameTitle } = body;
+    const { name, email, username, password, role, phone, masaAktif, imgAccess, importAccess, tenantId, fullNameTitle } = body;
 
     if (!name || !email || !username || !password) {
       return NextResponse.json(
@@ -156,6 +160,7 @@ export async function POST(request: NextRequest) {
         parentId: null,
         masaAktif: masaAktif || null,
         imgAccess: imgAccess === true,
+        importAccess: importAccess === true,
         fullNameTitle: fullNameTitle ? String(fullNameTitle).trim() : null,
       };
 
@@ -206,6 +211,7 @@ export async function POST(request: NextRequest) {
       tenantId: tenantId ? parseInt(tenantId) : null,
       masaAktif: masaAktif || null,
       imgAccess: imgAccess === true,
+      importAccess: importAccess === true,
       fullNameTitle: fullNameTitle ? String(fullNameTitle).trim() : null,
     }).returning();
 
